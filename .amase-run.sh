@@ -52,24 +52,44 @@ for MODEL in "${MODELS[@]}"; do
     INIT_GLOBAL_OFFSET=$(stat -c%s "$GLOBAL_OP_LOG" 2>/dev/null || echo 0)
   fi
 
-  if command -v stdbuf >/dev/null 2>&1; then
+  if [[ "$MODEL" == agy/* ]]; then
+    AGY_MODEL="${MODEL#agy/}"
+    AGY_CMD="${AGY_BIN:-/home/joao/.local/bin/agy}"
+    AGY_ARGS=(-p "$PROMPT" --model "$AGY_MODEL" --mode auto --dangerously-skip-permissions --disable-slash-commands --output-format stream-json --add-dir "$WORKTREE")
+    if command -v stdbuf >/dev/null 2>&1; then
+      AGY_RUN=(timeout --kill-after=5s 240s stdbuf -oL -eL "$AGY_CMD" "${AGY_ARGS[@]}")
+    else
+      AGY_RUN=(timeout --kill-after=5s 240s "$AGY_CMD" "${AGY_ARGS[@]}")
+    fi
+    if [[ -f "$ORCHESTRATOR_DIR/scripts/stream_filter.py" ]]; then
+      "${AGY_RUN[@]}" 2>&1 | python3 -u "$ORCHESTRATOR_DIR/scripts/stream_filter.py" "$LOG_FILE" &
+    else
+      "${AGY_RUN[@]}" 2>&1 | tee "$LOG_FILE" &
+    fi
+  elif command -v stdbuf >/dev/null 2>&1; then
     timeout --kill-after=5s 120s stdbuf -oL -eL "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee "$LOG_FILE" &
   else
     timeout --kill-after=5s 120s "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee "$LOG_FILE" &
   fi
   WORKER_PID=$!
 
-  # Sub-watchdog: checks every 1s for quota error (<1s) or timeout
+  # Sub-watchdog: checks every 1s for real provider quota errors (ignoring file-read payloads)
   SUB_ELAPSED=0
   while kill -0 "$WORKER_PID" 2>/dev/null; do
     QUOTA_HIT=0
-    if grep -q "Free usage limit reached" "$LOG_FILE" 2>/dev/null; then
-      QUOTA_HIT=1
-    elif [[ -f "$GLOBAL_OP_LOG" ]]; then
-      CURR_OFFSET=$(stat -c%s "$GLOBAL_OP_LOG" 2>/dev/null || echo 0)
-      if [[ "$CURR_OFFSET" -gt "$INIT_GLOBAL_OFFSET" ]]; then
-        if tail -c +$((INIT_GLOBAL_OFFSET + 1)) "$GLOBAL_OP_LOG" 2>/dev/null | grep -q "Free usage limit reached"; then
-          QUOTA_HIT=1
+    if [[ "$MODEL" == agy/* ]]; then
+      if grep -qE '"event":"error"|"status":"error".*(quota|rate_limit_exceeded|insufficient_quota)' "$LOG_FILE" 2>/dev/null; then
+        QUOTA_HIT=1
+      fi
+    else
+      if grep -qE '^(Error:|.*level=ERROR|.*AI_APICallError).*Free usage limit reached' "$LOG_FILE" 2>/dev/null; then
+        QUOTA_HIT=1
+      elif [[ -f "$GLOBAL_OP_LOG" ]]; then
+        CURR_OFFSET=$(stat -c%s "$GLOBAL_OP_LOG" 2>/dev/null || echo 0)
+        if [[ "$CURR_OFFSET" -gt "$INIT_GLOBAL_OFFSET" ]]; then
+          if tail -c +$((INIT_GLOBAL_OFFSET + 1)) "$GLOBAL_OP_LOG" 2>/dev/null | grep -q "Free usage limit reached"; then
+            QUOTA_HIT=1
+          fi
         fi
       fi
     fi
@@ -122,7 +142,10 @@ for MODEL in "${MODELS[@]}"; do
     echo "=========================================================="
     touch "$DONE_FILE"
     echo "[+] Auto-closing worker tab in 3s..."
-    sleep 3
+    for i in 3 2 1; do
+      echo "  $i..."
+      sleep 1
+    done
     exit 0
   fi
 
@@ -143,7 +166,10 @@ for MODEL in "${MODELS[@]}"; do
       echo "=========================================================="
       touch "$DONE_FILE"
       echo "[+] Auto-closing worker tab in 3s..."
-      sleep 3
+      for i in 3 2 1; do
+        echo "  $i..."
+        sleep 1
+      done
       exit 0
     fi
   fi
@@ -170,7 +196,13 @@ for MODEL in "${MODELS[@]}"; do
     fi
   fi
 
-  if grep -qi "Free usage limit reached\|rate_limit_exceeded\|insufficient_quota\|exceeded your current quota" "$LOG_FILE" 2>/dev/null; then
+  if [[ "$MODEL" == agy/* ]]; then
+    if grep -qiE '"event":"error".*(rate_limit_exceeded|insufficient_quota|exceeded your current quota)' "$LOG_FILE" 2>/dev/null; then
+      if [[ -f "$ORCHESTRATOR_DIR/scripts/quota_manager.py" ]]; then
+        python3 "$ORCHESTRATOR_DIR/scripts/quota_manager.py" --record "$MODEL" --reason "rate_limit_exceeded" 2>/dev/null || true
+      fi
+    fi
+  elif grep -qiE '^(Error:|.*level=ERROR|.*AI_APICallError).*(Free usage limit reached|rate_limit_exceeded|insufficient_quota|exceeded your current quota)' "$LOG_FILE" 2>/dev/null; then
     if [[ -f "$ORCHESTRATOR_DIR/scripts/quota_manager.py" ]]; then
       python3 "$ORCHESTRATOR_DIR/scripts/quota_manager.py" --record "$MODEL" --reason "rate_limit_exceeded" 2>/dev/null || true
     fi
@@ -183,5 +215,8 @@ python3 "$ORCHESTRATOR_DIR/scripts/diagnose-failure.py" "$WORKTREE" "$(basename 
 python3 "$ORCHESTRATOR_DIR/scripts/engine_incident.py" --record --script "scripts/dispatch-worker.sh" --signature "FLEET_EXHAUSTED" --message "All worker fleet models failed without producing a valid git commit for $(basename "$WORKTREE")" --project "$WORKTREE" 2>/dev/null || true
 touch "$WORKTREE/.amase-failed"
 echo "[-] Auto-closing failed worker tab in 2s..."
-sleep 2
+for i in 2 1; do
+  echo "  $i..."
+  sleep 1
+done
 exit 0
