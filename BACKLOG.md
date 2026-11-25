@@ -536,7 +536,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Files:** `personas/researcher.md`, `scripts/research.py`, `amase`, `tests/test_research.py`
   - **Criteria:** `python3 -m unittest tests/test_research.py` passes && `python3 scripts/research.py --help` exits 0 && `bash -n amase` exits 0
 
-- [ ] **TASK-102: Backlog Archival and Prompt Token Audit Tooling**
+- [x] **TASK-102: Backlog Archival and Prompt Token Audit Tooling**
   - **Goal:** Add `scripts/archive_backlog.py` to archive completed tasks to `BACKLOG_ARCHIVE.md` while keeping active tasks in `BACKLOG.md`, and `scripts/token_audit.py` to audit prompt token bloat across `personas/` and `prompts/`.
   - **Files:** `scripts/archive_backlog.py`, `scripts/token_audit.py`, `tests/test_token_hygiene.py`
   - **Criteria:** `python3 -m unittest tests/test_token_hygiene.py` passes && `python3 scripts/archive_backlog.py --help` exits 0 && `python3 scripts/token_audit.py --help` exits 0
