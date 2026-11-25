@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import urllib.request
 import json
+import argparse
 
 GREEN = "\033[92m"
 YELLOW = "\033[93m"
@@ -43,16 +44,17 @@ def check_python():
 
 
 def check_opencode():
-    op_path = os.getenv("OPENCODE_BIN", "/home/joao/.bun/bin/opencode")
-    if not os.path.exists(op_path):
+    op_path = os.getenv("OPENCODE_BIN", os.path.expanduser("~/.bun/bin/opencode"))
+    if not (op_path and os.path.exists(op_path)):
         op_path = shutil.which("opencode")
     if op_path and os.path.exists(op_path) and os.access(op_path, os.X_OK):
         return "PASS", f"OpenCode CLI located at {op_path}"
     return "WARN", "OpenCode CLI not found in ~/.bun/bin or PATH. Free fleet builder will use fallback."
 
 
-def check_opencode_db():
-    db_path = os.path.expanduser("~/.local/share/opencode/opencode.db")
+def check_opencode_db(db_path=None):
+    if db_path is None:
+        db_path = os.getenv("OPENCODE_DB_PATH", os.path.expanduser("~/.local/share/opencode/opencode.db"))
     if not os.path.exists(db_path):
         return "WARN", f"OpenCode DB not found at {db_path} (initialized on first run)"
     try:
@@ -79,10 +81,10 @@ def check_systemd_inhibit():
     return "WARN", "systemd-inhibit not found (laptop may sleep if lid is closed)"
 
 
-def check_litellm():
-    url = os.getenv("LITELLM_URL", "http://localhost:4000/health")
+def check_litellm(url=None):
+    target_url = url or os.getenv("LITELLM_URL", "http://localhost:4000/health")
     try:
-        req = urllib.request.Request(url, headers={"Authorization": "Bearer sk-amase-master-key"})
+        req = urllib.request.Request(target_url, headers={"Authorization": "Bearer sk-amase-master-key"})
         with urllib.request.urlopen(req, timeout=2) as resp:
             if resp.status == 200:
                 return "PASS", "LiteLLM fallback proxy active on http://localhost:4000"
@@ -142,9 +144,12 @@ def check_github_models():
     return "WARN", "No GitHub token found. (Run 'gh auth login' or export GITHUB_TOKEN to enable free GitHub Models)."
 
 
-def check_ollama():
+def check_ollama(url=None):
+    endpoint = url or os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    if not endpoint.endswith("/api/tags"):
+        endpoint = endpoint.rstrip("/") + "/api/tags"
     try:
-        req = urllib.request.Request("http://localhost:11434/api/tags")
+        req = urllib.request.Request(endpoint)
         with urllib.request.urlopen(req, timeout=1.5) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             models = [m.get("name", "") for m in data.get("models", []) if m.get("name")]
@@ -196,21 +201,12 @@ def check_governance(target_dir, heal=False):
     return "PASS", f"Project governance initialized (schema v{schema_ver}: config.json, scope.md, test-gate.sh)"
 
 
-def main():
-    heal_requested = "--heal" in sys.argv
-    args = [a for a in sys.argv[1:] if a != "--heal"]
-    target_dir = args[0] if args else os.getcwd()
-    target_dir = os.path.abspath(target_dir)
+def get_health_checks(target_dir, heal=False, orchestrator_dir=None):
+    if orchestrator_dir is None:
+        scripts_dir = os.path.dirname(os.path.abspath(__file__))
+        orchestrator_dir = os.path.dirname(scripts_dir)
 
-    scripts_dir = os.path.dirname(os.path.abspath(__file__))
-    orchestrator_dir = os.path.dirname(scripts_dir)
-
-    print(f"\n{BOLD}========================================================")
-    print(" AMASE System & Project Health Check (amase doctor)")
-    print(f" Target Directory: {target_dir}")
-    print(f"========================================================{RESET}\n")
-
-    checks = [
+    return [
         ("Git Version & Worktrees", check_git(target_dir)),
         ("Python Runtime", check_python()),
         ("OpenCode CLI Tool", check_opencode()),
@@ -221,8 +217,40 @@ def main():
         ("GitHub Models Connector", check_github_models()),
         ("Local Ollama Engine", check_ollama()),
         ("Sleep Inhibition (systemd)", check_systemd_inhibit()),
-        ("Project Governance", check_governance(target_dir, heal=heal_requested)),
+        ("Project Governance", check_governance(target_dir, heal=heal)),
     ]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="AMASE Environment & Prerequisite Health Check (amase doctor)",
+        prog="amase doctor",
+    )
+    parser.add_argument(
+        "target_dir",
+        nargs="?",
+        default=None,
+        help="Target project directory (default: current working directory)",
+    )
+    parser.add_argument(
+        "--heal",
+        action="store_true",
+        help="Auto-heal project governance to latest schema",
+    )
+    args = parser.parse_args(argv)
+
+    heal_requested = args.heal
+    target_dir = os.path.abspath(args.target_dir or os.getcwd())
+
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    orchestrator_dir = os.path.dirname(scripts_dir)
+
+    print(f"\n{BOLD}========================================================")
+    print(" AMASE System & Project Health Check (amase doctor)")
+    print(f" Target Directory: {target_dir}")
+    print(f"========================================================{RESET}\n")
+
+    checks = get_health_checks(target_dir, heal=heal_requested, orchestrator_dir=orchestrator_dir)
 
     passes = 0
     warns = 0
