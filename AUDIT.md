@@ -1,8 +1,11 @@
-- `[INFO]` **DOM Injection Risks:** None in diff. No web, HTML, template rendering, or DOM manipulation present (`scripts/task_banner.py` CLI script only).
-- `[INFO]` **Prototype Pollution / Unsafe Setter Overrides:** None in diff. No JavaScript/TypeScript execution or object prototype mutations.
-- `[INFO]` **Manifest V3 Permission Escalation:** None in diff. No extension manifests, host permissions, or `<all_urls>` present.
-- `[INFO]` **Code Duplication (PONYTAIL Rung 2):** None in diff. Standalone CLI terminal formatting helper for task lifecycle banners; does not reimplement utilities from `src/core/`.
-- `[INFO]` **Missing Input Guards on Form Autofill Fields:** None in diff. No form inputs or browser autofill handlers touched.
-- `[INFO]` **Operational Security & Input Sanitization:** CLI arguments in `scripts/task_banner.py` are strictly formatted as text strings for stdout without unsafe eval, shell execution, or path traversal vectors.
+- `[INFO]` **DOM Injection Risks:** None in diff. Changes are in Python CLI stream filtering (`scripts/stream_filter.py`). No DOM manipulation, innerHTML, or HTML templates.
+- `[INFO]` **Prototype Pollution / Unsafe Setter Overrides:** None in diff. No JavaScript/TypeScript environment or object prototype modifications.
+- `[INFO]` **Manifest V3 Permission Escalation:** None in diff. No browser extension manifest, host permissions, or `<all_urls>` patterns involved.
+- `[INFO]` **Code Duplication (PONYTAIL Rung 2):** None in diff. Minimal heartbeat throttling logic using standard library `time.monotonic()` directly in `filter_stream`.
+- `[INFO]` **Missing Input Guards on Form Autofill Fields:** None in diff. No form handling or autofill logic involved.
+- `[INFO]` **Resource & Concurrency Hygiene:** No unclosed handles or leaked resources. Monotonic timing guarantees bounded heartbeat output without blocking or deadlocks.
+
+Core invariants verified clean.
+ut blocking or deadlocks.
 
 Core invariants verified clean.
