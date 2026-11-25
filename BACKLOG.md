@@ -526,7 +526,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Files:** `scripts/task_banner.py`, `amase`, `tests/test_task_banner.py`.
   - **Criteria:** `python3 scripts/task_banner.py --help` exits 0; `python3 -m unittest tests/test_task_banner.py` passes; `.amase/test-gate.sh` passes with exit code 0.
 
-- [ ] **TASK-100: Fix Dispatch Quota False Positives, Raise Timeout to 800s & Prevent Stream Filter Stall Alerts**
+- [x] **TASK-100: Fix Dispatch Quota False Positives, Raise Timeout to 800s & Prevent Stream Filter Stall Alerts**
   - **Goal:** Disambiguate quota detection in `scripts/dispatch-worker.sh` to prevent false positive aborts when reading code files containing quota terms, raise execution timeout to 800s, and tune `scripts/stream_filter.py` activity heartbeats to suppress false 90-second stall warnings during sustained generation.
   - **Files:** `scripts/dispatch-worker.sh`, `scripts/stream_filter.py`, `tests/test_stream_filter.py`
   - **Criteria:** `python3 -m unittest tests/test_stream_filter.py` passes && `bash -n scripts/dispatch-worker.sh` exits 0 && `grep -q "800" scripts/dispatch-worker.sh` exits 0
