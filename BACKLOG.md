@@ -531,7 +531,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Files:** `scripts/dispatch-worker.sh`, `scripts/stream_filter.py`, `tests/test_stream_filter.py`
   - **Criteria:** `python3 -m unittest tests/test_stream_filter.py` passes && `bash -n scripts/dispatch-worker.sh` exits 0 && `grep -q "800" scripts/dispatch-worker.sh` exits 0
 
-- [ ] **TASK-101: Read-Only Researcher Workflow (`researcher.md`, `research.py`, `amase research`)**
+- [x] **TASK-101: Read-Only Researcher Workflow (`researcher.md`, `research.py`, `amase research`)**
   - **Goal:** Implement the `researcher` persona and execution script to run read-only codebase and dependency investigations producing a dense `<2KB` brief before task decomposition, and wire `amase research` into the CLI.
   - **Files:** `personas/researcher.md`, `scripts/research.py`, `amase`, `tests/test_research.py`
   - **Criteria:** `python3 -m unittest tests/test_research.py` passes && `python3 scripts/research.py --help` exits 0 && `bash -n amase` exits 0
