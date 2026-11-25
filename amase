@@ -32,6 +32,7 @@ CORE COMMANDS:
   amase status [dir]              Show unified project, backlog, worktree, and fleet status
   amase init [dir]                Initialize project with .amase governance files
   amase doctor [dir] [--heal]     Verify environment, models, and project governance
+  amase research [options]        Run read-only codebase and dependency research brief
   amase parallel [dir] [opts]     Dispatch non-conflicting tasks concurrently in parallel worktrees
   amase abort <task_id> [dir]     Safely unmount worktree and prune task branch
   amase task [--dry-run] <goal>   Decompose objective via Project Manager and append to BACKLOG.md
@@ -144,6 +145,11 @@ if [[ "${1:-}" == "doctor" ]]; then
   fi
   auto_heal_governance "$DOCTOR_TARGET"
   exec "$SCRIPT_DIR/scripts/doctor.py" "$@"
+fi
+
+if [[ "${1:-}" == "research" ]]; then
+  shift
+  exec "$SCRIPT_DIR/scripts/research.py" "$@"
 fi
 
 if [[ "${1:-}" == "abort" ]]; then
