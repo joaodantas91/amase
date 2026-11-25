@@ -13,12 +13,17 @@ if [[ -z "${TARGET_DIR:-}" ]]; then
   TARGET_DIR="$(pwd)"
 fi
 
-AMASE_VERSION="2.1.0"
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+AMASE_VERSION="2.2.0"
+if [[ -f "$SCRIPT_DIR/VERSION" ]]; then
+  AMASE_VERSION="$(head -n 1 "$SCRIPT_DIR/VERSION" 2>/dev/null | tr -d '[:space:]')"
+  AMASE_VERSION="${AMASE_VERSION#v}"
+  AMASE_VERSION="${AMASE_VERSION:-2.2.0}"
+fi
 
 show_help() {
+  echo "AMASE - Autonomous Multi-Agent Swarm Orchestrator (v$AMASE_VERSION)"
   cat <<'EOF'
-AMASE - Autonomous Multi-Agent Swarm Orchestrator (v2.1)
 Continuous unattended execution of software backlogs using $0 free fleet.
 
 USAGE:

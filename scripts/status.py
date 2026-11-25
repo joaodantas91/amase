@@ -20,6 +20,25 @@ RESET = "\033[0m"
 BOLD = "\033[1m"
 
 
+def get_version(orchestrator_root=None):
+    if not orchestrator_root:
+        scripts_dir = os.path.dirname(os.path.abspath(__file__))
+        orchestrator_root = os.path.dirname(scripts_dir)
+    version_file = os.path.join(orchestrator_root, "VERSION")
+    if os.path.isfile(version_file):
+        try:
+            with open(version_file, "r", encoding="utf-8") as f:
+                content = f.read().strip()
+                if content:
+                    return content.lstrip("v")
+        except Exception:
+            pass
+    return "2.2.0"
+
+
+__version__ = get_version()
+
+
 def detect_project_type(target_dir):
     if os.path.exists(os.path.join(target_dir, "package.json")):
         return "node"
@@ -188,7 +207,8 @@ def main():
     print(f"========================================================{RESET}\n")
 
     # 0. AMASE Engine
-    print(f"  {BOLD}{'AMASE Engine:':<20}{RESET} v2.1.0 ({commit_hash}) at {orchestrator_root}")
+    version = get_version(orchestrator_root)
+    print(f"  {BOLD}{'AMASE Engine:':<20}{RESET} v{version} ({commit_hash}) at {orchestrator_root}")
 
     # 1. Project Type
     ptype = detect_project_type(target_dir)

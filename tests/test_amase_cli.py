@@ -87,6 +87,17 @@ class TestAmaseCliResearchSubcommand(unittest.TestCase):
         )
         self.assertNotEqual(res.returncode, 0)
 
+    def test_amase_version_flags_and_subcommand(self):
+        for flag in ["--version", "-v", "version"]:
+            res = subprocess.run(
+                [AMASE_BIN, flag],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, f"amase {flag} exited with {res.returncode}")
+            self.assertIn("AMASE v2.2.0", res.stdout.strip())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -86,6 +86,34 @@ class TestStatus(unittest.TestCase):
         finally:
             os.path.expanduser = orig_expanduser
 
+    def test_get_version_from_version_file(self):
+        d = tempfile.mkdtemp(dir=self.temp_dir.name)
+        version_file = os.path.join(d, "VERSION")
+        with open(version_file, "w", encoding="utf-8") as f:
+            f.write("2.2.0\n")
+        self.assertEqual(status.get_version(d), "2.2.0")
+
+    def test_get_version_with_leading_v_and_whitespace(self):
+        d = tempfile.mkdtemp(dir=self.temp_dir.name)
+        version_file = os.path.join(d, "VERSION")
+        with open(version_file, "w", encoding="utf-8") as f:
+            f.write("  v2.2.0  \n")
+        self.assertEqual(status.get_version(d), "2.2.0")
+
+    def test_get_version_fallback_when_missing(self):
+        d = tempfile.mkdtemp(dir=self.temp_dir.name)
+        self.assertEqual(status.get_version(d), "2.2.0")
+
+    def test_get_version_fallback_when_empty(self):
+        d = tempfile.mkdtemp(dir=self.temp_dir.name)
+        version_file = os.path.join(d, "VERSION")
+        with open(version_file, "w", encoding="utf-8") as f:
+            f.write("   \n")
+        self.assertEqual(status.get_version(d), "2.2.0")
+
+    def test_module_version_defined(self):
+        self.assertEqual(status.__version__, "2.2.0")
+
 
 if __name__ == "__main__":
     unittest.main()
