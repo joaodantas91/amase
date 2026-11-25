@@ -559,7 +559,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Files:** `amase`, `tests/test_amase_cli.py`
   - **Criteria:** `bash -n amase` exits 0 && `python3 -m unittest tests/test_amase_cli.py` exits 0
 
-- [ ] **TASK-108: Single Source VERSION File Read by amase and status.py**
+- [x] **TASK-108: Single Source VERSION File Read by amase and status.py**
   - **Goal:** Create a root `VERSION` file storing version 2.2.0 and update `amase` and `scripts/status.py` to read it dynamically with graceful fallback.
   - **Files:** `VERSION`, `amase`, `scripts/status.py`
   - **Criteria:** `bash -n amase` exits 0 && `python3 -c "import scripts.status"` exits 0 && grep -q "2.2.0" VERSION
