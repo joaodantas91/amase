@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 Sentinel Persona Runner
-Audits recent git commits/diffs for security vulnerabilities, DOM injection risks,
-Manifest V3 permission creep, and code duplication (PONYTAIL Rung 2 violations).
+Audits recent git commits/diffs for security vulnerabilities, injection risks,
+permission escalation, resource leaks, and code duplication (PONYTAIL Rung 2 violations).
 Outputs report to AUDIT.md.
 """
 import os
@@ -21,6 +21,24 @@ from telemetry import record as record_telemetry
 
 MODEL = os.getenv("SENTINEL_MODEL", "sentinel-fleet")
 
+
+def build_audit_prompt(diff: str) -> str:
+    return f"""You are Sentinel. Audit this recent git diff for:
+1. Security & injection risks (command/SQL/template injection, unsafe deserialization, path traversal)
+2. Prototype pollution, unsafe overrides, or insecure object manipulation
+3. Permission escalation, broad network/file access scopes, or credential exposure
+4. Code duplication (PONYTAIL Rung 2): Are new helpers reinventing utilities that already exist in shared modules?
+5. Missing input/schema validation, sanitization guards, or unhandled error boundaries
+
+DIFF TO AUDIT:
+{diff[:4000]}
+
+Format your response following the AUDIT.md contract:
+- [CRITICAL] / [HIGH] / [MEDIUM] / [LOW] / [INFO]
+If clean, report 'Core invariants verified clean'.
+"""
+
+
 def run_audit(target_dir, base_ref="HEAD~1"):
     try:
         result = subprocess.run(
@@ -34,20 +52,7 @@ def run_audit(target_dir, base_ref="HEAD~1"):
     with open(os.path.join(ORCHESTRATOR_ROOT, "personas", "sentinel.md"), "r") as f:
         sentinel_prompt = f.read()
 
-    user_prompt = f"""You are Sentinel. Audit this recent git diff for:
-1. DOM injection risks (innerHTML, outerHTML, unescaped templates)
-2. Prototype pollution or unsafe setter overrides
-3. Manifest V3 permission escalation or broad host patterns (<all_urls>)
-4. Code duplication (PONYTAIL Rung 2): Are new helpers reinventing utilities that already exist in src/core/?
-5. Missing input guards on form autofill fields
-
-DIFF TO AUDIT:
-{diff[:4000]}
-
-Format your response following the AUDIT.md contract:
-- [CRITICAL] / [HIGH] / [MEDIUM] / [LOW] / [INFO]
-If clean, report 'Core invariants verified clean'.
-"""
+    user_prompt = build_audit_prompt(diff)
 
     t0 = time.time()
     try:
@@ -75,6 +80,7 @@ If clean, report 'Core invariants verified clean'.
         print(f"[-] Sentinel audit failed: {e}", file=sys.stderr)
         return None
 
+
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="AMASE Sentinel Persona Runner")
@@ -88,8 +94,6 @@ if __name__ == "__main__":
     base = args.base
 
     if args.dry_run:
-        with open(os.path.join(ORCHESTRATOR_ROOT, "personas", "sentinel.md"), "r") as f:
-            sentinel_prompt = f.read()
         try:
             result = subprocess.run(
                 ["git", "-C", target, "diff", base],
@@ -98,20 +102,7 @@ if __name__ == "__main__":
             diff = result.stdout if result.returncode == 0 else ""
         except Exception:
             diff = ""
-        user_prompt = f"""You are Sentinel. Audit this recent git diff for:
-1. DOM injection risks (innerHTML, outerHTML, unescaped templates)
-2. Prototype pollution or unsafe setter overrides
-3. Manifest V3 permission escalation or broad host patterns (<all_urls>)
-4. Code duplication (PONYTAIL Rung 2): Are new helpers reinventing utilities that already exist in src/core/?
-5. Missing input guards on form autofill fields
-
-DIFF TO AUDIT:
-{diff[:4000]}
-
-Format your response following the AUDIT.md contract:
-- [CRITICAL] / [HIGH] / [LOW] / [INFO]
-If clean, report 'Core invariants verified clean'.
-"""
+        user_prompt = build_audit_prompt(diff)
         print(user_prompt)
         sys.exit(0)
 
