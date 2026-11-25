@@ -283,14 +283,21 @@ def filter_stream(
     log_path: str | None = None,
     append: bool = False,
     cwd: str = "",
+    heartbeat_interval: float = 30.0,
 ) -> int:
     """
     Read raw lines from input_stream, write raw lines to log_path,
     and write formatted concise actions to output_stream.
+
+    When raw events are suppressed during sustained generation (e.g. ACTIVE
+    chunks), emit a concise `[agent] generating... (<elapsed>s)` heartbeat
+    at most once per `heartbeat_interval` seconds so terminal monitors do
+    not trigger false stall warnings.
     """
     flt = StreamFilter(cwd=cwd)
     emitted = 0
     log_file: TextIO | None = None
+    last_emit_time = time.monotonic()
 
     if log_path:
         parent = os.path.dirname(os.path.abspath(log_path))
@@ -305,11 +312,19 @@ def filter_stream(
                 log_file.write(raw_line)
                 log_file.flush()
 
+            now = time.monotonic()
             formatted = flt.format_line(raw_line)
             if formatted:
                 output_stream.write(formatted + "\n")
                 output_stream.flush()
                 emitted += 1
+                last_emit_time = now
+            elif heartbeat_interval > 0 and (now - last_emit_time) >= heartbeat_interval:
+                elapsed = int(max(0.0, now - flt.start_time))
+                output_stream.write(f"[agent] generating... ({elapsed}s)\n")
+                output_stream.flush()
+                emitted += 1
+                last_emit_time = now
     finally:
         if log_file is not None:
             log_file.close()
@@ -389,6 +404,12 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="Print latest human-readable activity summary from an existing log file and exit",
     )
+    parser.add_argument(
+        "--heartbeat-interval",
+        type=float,
+        default=30.0,
+        help="Seconds between [agent] generating... heartbeats during suppressed output (0 to disable)",
+    )
     args = parser.parse_args(argv)
 
     if args.last_activity_path:
@@ -397,7 +418,13 @@ def main(argv: list[str] | None = None) -> int:
 
     log_path = args.log_opt or args.log_file or None
     try:
-        filter_stream(sys.stdin, sys.stdout, log_path=log_path, append=args.append)
+        filter_stream(
+            sys.stdin,
+            sys.stdout,
+            log_path=log_path,
+            append=args.append,
+            heartbeat_interval=args.heartbeat_interval,
+        )
     except (BrokenPipeError, KeyboardInterrupt):
         return 0
     return 0

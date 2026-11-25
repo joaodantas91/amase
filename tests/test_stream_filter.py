@@ -221,6 +221,47 @@ class TestStreamFilter(unittest.TestCase):
                 cmd = mock_run.call_args[0][0]
                 self.assertIn("gemini-3.8-flash-low", cmd)
 
+    def test_emits_activity_heartbeat_during_sustained_active_generation(self):
+        active_chunk = json.dumps({
+            "event": "step_update",
+            "step_update": {
+                "step_index": 1,
+                "state": "ACTIVE",
+                "step_type": "agent_response",
+                "text": "streaming...",
+            },
+        }) + "\n"
+        raw_input = active_chunk * 4
+        out = io.StringIO()
+
+        # Simulate monotonic timestamps: init=0.0, chunk1=10.0, chunk2=35.0 (emit), chunk3=50.0, chunk4=70.0 (emit)
+        with patch("stream_filter.time.monotonic", side_effect=[0.0, 0.0, 10.0, 35.0, 50.0, 70.0]):
+            count = stream_filter.filter_stream(
+                io.StringIO(raw_input),
+                out,
+                heartbeat_interval=30.0,
+            )
+
+        lines = out.getvalue().splitlines()
+        self.assertEqual(count, 2)
+        self.assertEqual(
+            lines,
+            [
+                "[agent] generating... (35s)",
+                "[agent] generating... (70s)",
+            ],
+        )
+
+    def test_dispatch_worker_timeout_800s_and_disambiguated_quota_detection(self):
+        dispatch_path = os.path.join(SCRIPTS_DIR, "dispatch-worker.sh")
+        with open(dispatch_path, "r", encoding="utf-8") as f:
+            dispatch_src = f.read()
+
+        self.assertIn("MAX_SECONDS=800", dispatch_src)
+        self.assertIn("STALL_SECONDS\" -ge 150", dispatch_src)
+        self.assertNotIn("STALL_SECONDS\" -ge 90", dispatch_src)
+        self.assertIn('"event":"error"|"status":"error"', dispatch_src)
+
 
 if __name__ == "__main__":
     unittest.main()
