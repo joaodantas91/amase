@@ -4,7 +4,7 @@
   "concurrency": "sequential",
   "model_tier": "pro",
   "discovery": {
-    "enabled": true,
+    "enabled": false,
     "max_slices": 2
   },
   "ui": {
