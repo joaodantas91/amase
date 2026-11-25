@@ -554,7 +554,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Files:** `scripts/doctor.py`, `tests/test_doctor.py`
   - **Criteria:** `python3 -m unittest tests/test_doctor.py` passes && `python3 scripts/doctor.py --help` exits 0
 
-- [ ] **TASK-107: Route Research Subcommand in CLI and Add CLI Subcommand Verification Tests**
+- [x] **TASK-107: Route Research Subcommand in CLI and Add CLI Subcommand Verification Tests**
   - **Goal:** Wire the `research` subcommand in `amase` to invoke `scripts/research.py` with forwarded arguments and verify the dispatch via unit tests.
   - **Files:** `amase`, `tests/test_amase_cli.py`
   - **Criteria:** `bash -n amase` exits 0 && `python3 -m unittest tests/test_amase_cli.py` exits 0
@@ -583,3 +583,18 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Goal:** Compress `prompts/design.md` below 3072 bytes (768 tokens) while preserving core visual tokens, style rules, and layout constraints so strict token audit passes.
   - **Files:** `prompts/design.md`
   - **Criteria:** python3 scripts/token_audit.py --strict && test $(wc -c < prompts/design.md) -le 3072
+
+- [ ] **TASK-114: Ignore and Untrack Runtime Artifacts Across Git and Scripts**
+  - **Goal:** Exclude `.amase-*` and `.amase_*` patterns in `.gitignore` and initialization scripts, untrack existing tracked `.amase-*` files, and ensure worker auto-commit skips staging them.
+  - **Files:** `.gitignore`, `scripts/init-project.sh`, `scripts/run-task.sh`, `scripts/dispatch-worker.sh`
+  - **Criteria:** bash -n scripts/init-project.sh && bash -n scripts/run-task.sh && bash -n scripts/dispatch-worker.sh && grep -qE "^\.amase[-_]\*" .gitignore && .amase/test-gate.sh
+
+- [ ] **TASK-115: Remove Legacy Unreferenced Scripts and Update References**
+  - **Goal:** Delete obsolete scripts `scripts/opencode-fleet`, `scripts/scout-tools.py`, and `scripts/switch-model`, verifying no active references remain across tracked code and docs.
+  - **Files:** `scripts/opencode-fleet`, `scripts/scout-tools.py`, `scripts/switch-model`
+  - **Criteria:** test ! -e scripts/opencode-fleet && test ! -e scripts/scout-tools.py && test ! -e scripts/switch-model && ! git grep -Eq "opencode-fleet|scout-tools\.py|switch-model" -- ':!BACKLOG.md' && .amase/test-gate.sh
+
+- [ ] **TASK-116: Document New CLI Commands, Flags, Personas, and Schema in README.md + CLI Sync Test**
+  - **Goal:** Update `README.md` to document `amase run`, `amase research`, CLI flags (`--headless`, `--pro`, `--once`, `--set-tier`), Project Manager and Researcher personas, updated config schema, and new scripts (fixing `/home/joao/dev/orchestrator` -> `/home/joao/dev/amase` and `$0` fleet wording), and add README CLI command/flag sync assertions in `tests/test_cli_wiring.py`.
+  - **Files:** `README.md`, `tests/test_cli_wiring.py`
+  - **Criteria:** grep -q "amase run" README.md && grep -q "amase research" README.md && grep -q -- "--headless" README.md && grep -q -- "--set-tier" README.md && grep -q "Project Manager" README.md && grep -q "Researcher" README.md && python3 -m unittest tests/test_cli_wiring.py && .amase/test-gate.sh
