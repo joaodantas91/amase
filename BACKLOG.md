@@ -545,7 +545,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Goal:** Cleanse domain-specific Chrome MV3 and browser DOM residual strings from `scripts/sentinel.py` and its test suite to decouple Sentinel as a generic static analysis heuristic engine.
   - **Files:** `scripts/sentinel.py`, `tests/test_sentinel.py`
   - **Criteria:** `python3 -m unittest tests/test_sentinel.py` passes && `! grep -Ei "chrome\.|manifest\.json|document\.getElementById" scripts/sentinel.py` exits 0
-- [ ] **TASK-104: Context Pruner and Comment Stripper for Injected Worker Prompts**
+- [x] **TASK-104: Context Pruner and Comment Stripper for Injected Worker Prompts**
   - **Goal:** Add lightweight comment and empty-line pruning logic to `scripts/generate-agent.sh` when compiling prompt rules to reduce child worker token consumption by 30-40%.
   - **Files:** `scripts/generate-agent.sh`, `tests/test_generate_agent.py`
   - **Criteria:** `bash -n scripts/generate-agent.sh` exits 0 && `python3 -m unittest tests/test_generate_agent.py` passes
