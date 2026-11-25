@@ -553,3 +553,33 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Goal:** Add unit tests covering environment checks, dependency validation, and git state diagnosis in `scripts/doctor.py` to eliminate test coverage gaps.
   - **Files:** `scripts/doctor.py`, `tests/test_doctor.py`
   - **Criteria:** `python3 -m unittest tests/test_doctor.py` passes && `python3 scripts/doctor.py --help` exits 0
+
+- [ ] **TASK-107: Route Research Subcommand in CLI and Add CLI Subcommand Verification Tests**
+  - **Goal:** Wire the `research` subcommand in `amase` to invoke `scripts/research.py` with forwarded arguments and verify the dispatch via unit tests.
+  - **Files:** `amase`, `tests/test_amase_cli.py`
+  - **Criteria:** `bash -n amase` exits 0 && `python3 -m unittest tests/test_amase_cli.py` exits 0
+
+- [ ] **TASK-108: Single Source VERSION File Read by amase and status.py**
+  - **Goal:** Create a root `VERSION` file storing version 2.2.0 and update `amase` and `scripts/status.py` to read it dynamically with graceful fallback.
+  - **Files:** `VERSION`, `amase`, `scripts/status.py`
+  - **Criteria:** `bash -n amase` exits 0 && `python3 -c "import scripts.status"` exits 0 && grep -q "2.2.0" VERSION
+
+- [ ] **TASK-109: Integrate task_banner.py Lifecycle Hooks into amase Execution Loop**
+  - **Goal:** Invoke `scripts/task_banner.py` hooks inside `amase` at task start, test validation, and settlement stages to render structured ANSI terminal banners.
+  - **Files:** `amase`, `scripts/task_banner.py`
+  - **Criteria:** `bash -n amase` exits 0 && python3 -m unittest discover -s tests -p "test_*.py"
+
+- [ ] **TASK-110: Update AGENTS.md Template in init-project.sh with Orchestrator Invariants**
+  - **Goal:** Refresh the embedded `AGENTS.md` template in `scripts/init-project.sh` to enforce one-command autonomous execution, CLI invocation, and core protocol invariants.
+  - **Files:** `scripts/init-project.sh`
+  - **Criteria:** `bash -n scripts/init-project.sh` exits 0 && bash -c ".amase/test-gate.sh" exits 0
+
+- [ ] **TASK-112: Integrate Backlog Archival Step into Task Settlement**
+  - **Goal:** Trigger `scripts/archive_backlog.py` inside `scripts/settle-task.sh` upon task completion to keep active backlog size minimal.
+  - **Files:** `scripts/settle-task.sh`
+  - **Criteria:** bash -n scripts/settle-task.sh && grep -q "archive_backlog.py" scripts/settle-task.sh && .amase/test-gate.sh
+
+- [ ] **TASK-113: Condense Design Prompt Under 3KB Token Diet**
+  - **Goal:** Compress `prompts/design.md` below 3072 bytes (768 tokens) while preserving core visual tokens, style rules, and layout constraints so strict token audit passes.
+  - **Files:** `prompts/design.md`
+  - **Criteria:** python3 scripts/token_audit.py --strict && test $(wc -c < prompts/design.md) -le 3072
