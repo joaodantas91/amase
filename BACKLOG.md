@@ -549,7 +549,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Goal:** Add lightweight comment and empty-line pruning logic to `scripts/generate-agent.sh` when compiling prompt rules to reduce child worker token consumption by 30-40%.
   - **Files:** `scripts/generate-agent.sh`, `tests/test_generate_agent.py`
   - **Criteria:** `bash -n scripts/generate-agent.sh` exits 0 && `python3 -m unittest tests/test_generate_agent.py` passes
-- [ ] **TASK-106: Test Suite and Static Health Verification for Doctor Script**
+- [x] **TASK-106: Test Suite and Static Health Verification for Doctor Script**
   - **Goal:** Add unit tests covering environment checks, dependency validation, and git state diagnosis in `scripts/doctor.py` to eliminate test coverage gaps.
   - **Files:** `scripts/doctor.py`, `tests/test_doctor.py`
   - **Criteria:** `python3 -m unittest tests/test_doctor.py` passes && `python3 scripts/doctor.py --help` exits 0
