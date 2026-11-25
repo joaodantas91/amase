@@ -1,34 +1,34 @@
 # Sentinel Audit Report
 
-**Target Diff:** Metadata updates for `TASK-106`, clearing of `AUDIT.md`, and portability enhancement in `scripts/doctor.py` replacing hardcoded home path `/home/joao/` with `os.path.expanduser("~/.bun/bin/opencode")`.
+**Target Diff:** Backlog planning additions (`TASK-114`, `TASK-115`, `TASK-116`) and clearing of prior audit record in `AUDIT.md`.
 
 ---
 
 ### Audit Analysis
 
 1. **Security & Injection Risks:**
-   - Command injection / shell execution: None.
-   - Path traversal: Path resolution uses `os.path.expanduser` with a constant relative string `~/.bun/bin/opencode` or takes an override from `OPENCODE_BIN`. Safe against path traversal exploits.
-   - SQL / template injection: None.
+   - No executable code introduced or modified in this diff.
+   - Task criteria consist of standard testing assertions (`bash -n`, `grep`, `test ! -e`) and static check commands. Safe against injection.
 
 2. **Prototype Pollution & Insecure Object Manipulation:**
-   - None. Standard Python library calls (`os`, `argparse`).
+   - None.
 
 3. **Permission Escalation, Network/File Access & Secrets:**
-   - Eliminates hardcoded local username path, enhancing environment neutrality and preventing inadvertent cross-user path dependency.
-   - Zero hardcoded credentials or tokens. Zero scope escalation.
+   - Zero credentials, tokens, or network requests introduced.
+   - `TASK-114` aims to improve repository hygiene by excluding runtime transient files (`.amase-*`, `.amase_*`).
+   - `TASK-115` schedules cleanup of legacy obsolete scripts.
 
 4. **Code Duplication (PONYTAIL Rung 2):**
-   - Leverages Python standard library `os.path.expanduser` directly instead of reinventing custom user-directory expansion helpers.
+   - Clean backlog decomposition.
 
 5. **Input/Schema Validation & Error Boundaries:**
-   - Proper null/empty guards (`op_path and os.path...`).
+   - Validation criteria specified for each task align with standard verification gates.
 
 ---
 
 ### Findings
 
-- `[INFO]` Refactored `scripts/doctor.py` default `OPENCODE_BIN` path to dynamic user home expansion (`os.path.expanduser`), eliminating hardcoded user directory.
-- `[INFO]` Updated AMASE metadata markers for `TASK-106`.
+- `[INFO]` Backlog updated with `TASK-114`, `TASK-115`, and `TASK-116` definitions and acceptance criteria.
+- `[INFO]` Prior audit findings in `AUDIT.md` reset.
 
 **Verdict:** `Core invariants verified clean`
