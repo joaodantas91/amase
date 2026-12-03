@@ -313,9 +313,6 @@ amase init ./my-project
 cp .env.example .env
 # Fill in at least one: Google AI Studio, NVIDIA NIM, or Groq
 
-# 3. Start the Litellm proxy (if not already running)
-./scripts/start-proxy.sh
-
 # 4. Add your first task
 amase task "Implement settings page with toggle"
 

@@ -90,7 +90,7 @@ def check_litellm(url=None):
                 return "PASS", "LiteLLM fallback proxy active on http://localhost:4000"
     except Exception:
         pass
-    return "WARN", "LiteLLM proxy offline on :4000. Start it via 'scripts/start-proxy.sh' if fallback is needed."
+    return "WARN", "LiteLLM proxy offline on :4000. Ensure free fleet models are configured if fallback is needed."
 
 
 def check_terminal_tab():
