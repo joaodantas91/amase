@@ -136,6 +136,34 @@ auto_heal_governance() {
   fi
 }
 
+render_task_banner() {
+  local flag="$1"
+  local task_id="$2"
+  local title="$3"
+  local mode="$4"
+  local worktree="$5"
+  local branch="$6"
+  local files_mod="$7"
+  local done_count="${8:-0}"
+  local total_count="${9:-1}"
+  local duration_secs="${10:-0}"
+  local reason="${11:-}"
+
+  if [[ ! -f "$SCRIPT_DIR/scripts/task_banner.py" ]]; then
+    return 0
+  fi
+
+  local -a cmd=(
+    python3 "$SCRIPT_DIR/scripts/task_banner.py"
+    "$flag" "$task_id" "$title" "$mode" "$worktree" "$branch" "$files_mod"
+  )
+  if [[ "$flag" == "--task-fail" ]]; then
+    cmd+=("$reason")
+  fi
+  cmd+=(--done "$done_count" --total "$total_count" --duration "$duration_secs")
+  "${cmd[@]}" 2>/dev/null || true
+}
+
 if [[ "${1:-}" == "init" ]]; then
   shift
   INIT_DIR="${1:-.}"
@@ -534,12 +562,12 @@ except Exception:
     PROGRESS_PCT=$(( (DONE_TASKS * 100) / TOTAL_TASKS ))
   fi
 
+  TASK_START_TS=$(date +%s)
+  WORKTREE_PATH="$TARGET_DIR/.worktrees/$TASK_ID"
+  BRANCH_NAME="feature/$TASK_ID"
+
   echo ""
-  echo "=========================================================="
-  echo " [▶] STARTING TASK: $TASK_ID"
-  echo " [▶] Title:    $TASK_DESC"
-  echo " [▶] Progress: $DONE_TASKS/$TOTAL_TASKS completed ($PROGRESS_PCT%) | $PENDING_COUNT pending"
-  echo "=========================================================="
+  render_task_banner "--task-start" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "-" "$DONE_TASKS" "$TOTAL_TASKS" 0
 
   # 5. Execute task with retry backoff for transient rate limits (429/503)
   MAX_RETRIES=2
@@ -557,7 +585,11 @@ except Exception:
     PROMPT="Read .amase-rules.md and implement task $TASK_ID: $TASK_DESC. Verify all tests pass with exit code 0. When finished, commit your changes with git."
 
     if "$SCRIPT_DIR/scripts/dispatch-worker.sh" "$WORKTREE_PATH" "$PROMPT"; then
-      echo "[+] Worker reported completion for $TASK_ID. Settling..."
+      echo "[+] Worker reported completion for $TASK_ID. Validating & settling..."
+      CHANGED_COUNT=$(git -C "$TARGET_DIR" diff --name-only "main..$BRANCH_NAME" 2>/dev/null | wc -l | tr -d ' ')
+      FILES_LABEL="${CHANGED_COUNT:-0} files"
+      ELAPSED_SECS=$(( $(date +%s) - TASK_START_TS ))
+      render_task_banner "--task-validate" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "$FILES_LABEL" "$DONE_TASKS" "$TOTAL_TASKS" "$ELAPSED_SECS"
 
       # 7. Settle task (tests gate -> diff audit -> merge -> backlog update -> worktree prune)
       if "$SCRIPT_DIR/scripts/settle-task.sh" --repo "$TARGET_DIR" --task "$TASK_ID"; then
@@ -565,21 +597,10 @@ except Exception:
 
         UPDATED_DONE=$(grep -cE "^- \[x\]" "$BACKLOG_FILE" 2>/dev/null || true)
         UPDATED_DONE=${UPDATED_DONE:-$DONE_TASKS}
-        UPDATED_REMAINING=$((TOTAL_TASKS - UPDATED_DONE))
-        [[ "$UPDATED_REMAINING" -lt 0 ]] && UPDATED_REMAINING=0
-        UPDATED_PCT=0
-        if [[ "$TOTAL_TASKS" -gt 0 ]]; then
-          UPDATED_PCT=$(( (UPDATED_DONE * 100) / TOTAL_TASKS ))
-        fi
+        ELAPSED_SECS=$(( $(date +%s) - TASK_START_TS ))
 
         echo ""
-        echo "=========================================================="
-        echo " [✓] TASK COMPLETED & SETTLED: $TASK_ID"
-        echo " [✓] Title:    $TASK_DESC"
-        echo " [✓] Merged:   feature/$TASK_ID -> main"
-        echo " [✓] Progress: $UPDATED_DONE/$TOTAL_TASKS completed ($UPDATED_PCT%) | $UPDATED_REMAINING pending"
-        echo "=========================================================="
-        echo ""
+        render_task_banner "--task-complete" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "$FILES_LABEL" "$UPDATED_DONE" "$TOTAL_TASKS" "$ELAPSED_SECS"
 
         # 8. Post-merge Sentinel Audit Gate
         if [[ -x "$SCRIPT_DIR/scripts/sentinel.py" ]]; then
@@ -589,17 +610,17 @@ except Exception:
         break
       else
         echo "[-] Settlement rejected $TASK_ID (validation failed or empty diff). Cleaning worktree..."
+        ELAPSED_SECS=$(( $(date +%s) - TASK_START_TS ))
+        render_task_banner "--task-fail" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "$FILES_LABEL" "$DONE_TASKS" "$TOTAL_TASKS" "$ELAPSED_SECS" "SETTLEMENT_REJECTED"
         if [[ -f "$SCRIPT_DIR/scripts/diagnose-failure.py" ]]; then
           python3 "$SCRIPT_DIR/scripts/diagnose-failure.py" "$TARGET_DIR" "$TASK_ID" "settle-rejected" "" 0 "SETTLEMENT_REJECTED" 2>/dev/null || true
         fi
         "$SCRIPT_DIR/scripts/abort-task.sh" --repo "$TARGET_DIR" --task "$TASK_ID" 2>/dev/null || true
       fi
     else
-      echo ""
-      echo "=========================================================="
-      echo " [!] TASK ATTEMPT $ATTEMPT FAILED: $TASK_ID"
-      echo " [!] Cleaning worktree before next retry..."
-      echo "=========================================================="
+      ELAPSED_SECS=$(( $(date +%s) - TASK_START_TS ))
+      render_task_banner "--task-fail" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "-" "$DONE_TASKS" "$TOTAL_TASKS" "$ELAPSED_SECS" "WORKER_ATTEMPT_${ATTEMPT}_FAILED"
+      echo "[!] Cleaning worktree before next retry..."
       "$SCRIPT_DIR/scripts/abort-task.sh" --repo "$TARGET_DIR" --task "$TASK_ID" 2>/dev/null || true
       if [[ $ATTEMPT -le $MAX_RETRIES ]]; then
         BACKOFF_SECS=$((ATTEMPT * 30))
