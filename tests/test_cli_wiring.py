@@ -180,6 +180,67 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             self.assertIn("amase task", healed)
             self.assertIn("# Custom Project Rules", healed)
 
+    def test_readme_documents_all_cli_commands_and_flags(self):
+        help_res = subprocess.run(
+            [AMASE_BIN, "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(help_res.returncode, 0)
+        readme_path = os.path.join(REPO_ROOT, "README.md")
+        with open(readme_path, "r") as f:
+            readme = f.read()
+
+        # Every core command in `amase --help` must appear in README.md
+        for cmd in (
+            "amase run",
+            "amase status",
+            "amase init",
+            "amase doctor",
+            "amase research",
+            "amase parallel",
+            "amase abort",
+            "amase task",
+            "amase config",
+            "amase stats",
+            "amase incidents",
+            "amase ui-check",
+            "amase test-wiring",
+        ):
+            self.assertIn(cmd, help_res.stdout, f"{cmd} missing from amase --help")
+            self.assertIn(cmd, readme, f"{cmd} missing from README.md")
+
+        # Every option flag in `amase --help` and `amase config` must appear in README.md
+        for flag in (
+            "--headless",
+            "--no-gui",
+            "--pro",
+            "--once",
+            "--no-inhibit",
+            "--help",
+            "--version",
+        ):
+            self.assertIn(flag, help_res.stdout, f"{flag} missing from amase --help")
+            self.assertIn(flag, readme, f"{flag} missing from README.md")
+
+        for config_flag in (
+            "--show",
+            "--mode",
+            "--set-mode",
+            "--concurrency",
+            "--set-concurrency",
+            "--model-tier",
+            "--set-tier",
+            "--discovery",
+        ):
+            self.assertIn(config_flag, readme, f"{config_flag} missing from README.md")
+
+        for section_token in ("Project Manager", "Researcher", "schema_version", "persona_routing"):
+            self.assertIn(section_token, readme, f"{section_token} missing from README.md")
+
+        self.assertNotIn("/home/joao/dev/orchestrator", readme)
+
 
 if __name__ == "__main__":
     unittest.main()
