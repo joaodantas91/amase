@@ -602,3 +602,8 @@ Maintained autonomously to keep active task context dense and under token budget
 
 - [x] **TASK-120: Wire environment‑based URLs into fleet script**
   - **Goal:** Modify `scripts/fleet.py` to read `KILO_API_URL`, `MISTRAL_API_URL`, `OPENCODE_ZEN_API_URL`, and `LLM7_API_URL` from `os.environ` and use them when constructing API requests.
+
+- [x] **TASK-124: Tighten forbidden .env check in scripts/settle-task.sh**
+  - **Goal:** Replace the loose substring check for “.env” with the exact regex `(^|/)\.env$` so that only a true `.env` file is rejected and `.env.example` is allowed.
+  - **Files:** scripts/settle-task.sh
+  - **Criteria:** `grep -qE '(^|/)\.env\$' scripts/settle-task.sh && bash -

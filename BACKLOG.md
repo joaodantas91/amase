@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-124: Tighten forbidden .env check in scripts/settle-task.sh**
-  - **Goal:** Replace the loose substring check for “.env” with the exact regex `(^|/)\.env$` so that only a true `.env` file is rejected and `.env.example` is allowed.
-  - **Files:** scripts/settle-task.sh
-  - **Criteria:** `grep -qE '(^|/)\.env\$' scripts/settle-task.sh && bash -
-
 - [ ] **TASK-121: Add new API key placeholders to .env.example**
   - **Goal:** Insert `OPEN_ROUTER_API_KEY`, `KILO_API_KEY`, `MISTRAL_API_KEY`, `OPENCODE_ZEN_API_KEY`, and `LLM7_API_KEY` entries with empty values into the root `.env.example` file.
   - **Files:** `.env.example`
