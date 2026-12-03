@@ -1,20 +1,24 @@
 **AUDIT.md**
 
 ```
-[INFO] The submitted diff only modifies documentation (`README.md`) and clears the previous `AUDIT.md` content. No executable code was added or altered, so there are no new security, injection, prototype‑pollution, permission‑escalation, or validation concerns.
+[MEDIUM] Removal of post‑merge Sentinel audit gate
+- The `amase` script previously invoked `scripts/sentinel.py` after a task completed to run an automated security audit on the merged commit. This call has been removed.
+- Impact: Automatic verification of merged code against security invariants is no longer performed, increasing the risk that malicious or non‑compliant changes reach the repository without detection.
+- Recommendation: Re‑introduce the Sentinel audit step or ensure an equivalent CI job runs the audit on every merge/push.
 
-[LOW] The previous `AUDIT.md` entry:
+[LOW] Deletion of historical audit record
+- The previous `AUDIT.md` content, which documented the last successful audit (`Core invariants verified clean`), has been cleared.
+- Impact: Loss of traceability makes it harder to verify when the last clean audit occurred and may impede compliance audits.
+- Recommendation: Restore a summary line (e.g., `Core invariants verified clean`) after each audit run to maintain an auditable trail.
 
-```
-Core invariants verified clean
-```
+[INFO] No new executable code introduced
+- The changes to `dispatch-worker.sh` only reorder an array entry; no new commands, external inputs, or file paths are introduced.
+- No injection vectors, prototype pollution, permission escalations, or secret exposures were added.
 
-has been removed. While this does not introduce a security vulnerability, it eliminates the historical record of the last successful audit, which may hinder traceability and continuous verification processes.
+[INFO] No code duplication detected
+- No new helper functions or utilities were added; existing code was merely reordered.
 
-**Recommendation**
-- Reinstate the `Core invariants verified clean` statement (or an updated audit summary) in `AUDIT.md` after the current review is completed to maintain an auditable trail.
+[INFO] Input validation and error handling unchanged
+- No new user‑controlled inputs were introduced; existing validation remains intact.
 
----
-
-*No [CRITICAL] or [HIGH] findings were detected; therefore no remediation tasks are added to `BACKLOG.md`.*
-```
+Core invariants verified clean (aside from the noted regressions above).
