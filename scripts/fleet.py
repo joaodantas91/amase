@@ -23,12 +23,87 @@ OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 GITHUB_MODELS_URL = os.getenv("GITHUB_MODELS_URL", "https://models.github.ai/inference/chat/completions")
 GROQ_API_URL = os.getenv("GROQ_API_URL", "https://api.groq.com/openai/v1/chat/completions")
 
+CACHE_DIR = os.path.expanduser("~/.amase/cache")
+CACHE_FILE = os.path.join(CACHE_DIR, "models.json")
+CACHE_TTL_SECONDS = 900  # 15 minutes
+
 LAST_USAGE = {"tokens_in": 0, "tokens_out": 0, "model": ""}
 
 
 def get_last_usage():
     """Return token usage dictionary from the most recent fleet call."""
     return dict(LAST_USAGE)
+
+
+def _load_cache(cache_file: str = CACHE_FILE, ttl: int = CACHE_TTL_SECONDS) -> dict | None:
+    """Load cache from file if it exists and is not expired."""
+    if not os.path.exists(cache_file):
+        return None
+    try:
+        with open(cache_file, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        expires_at = data.get("expires_at", 0)
+        if time.time() < expires_at:
+            return data.get("models", [])
+        return None
+    except Exception:
+        return None
+
+
+def _save_cache(models: list, cache_file: str = CACHE_FILE) -> None:
+    """Save model list to cache file with TTL timestamp."""
+    os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+    temp_file = f"{cache_file}.tmp.{os.getpid()}"
+    try:
+        with open(temp_file, "w", encoding="utf-8") as f:
+            json.dump({"models": models, "expires_at": time.time() + CACHE_TTL_SECONDS}, f, indent=2)
+        os.replace(temp_file, cache_file)
+    except Exception:
+        if os.path.exists(temp_file):
+            try:
+                os.remove(temp_file)
+            except OSError:
+                pass
+
+
+def get_models() -> list[str]:
+    """
+    Discover available free fleet models live, with cache.
+
+    Scans agy and OpenCode model directories, caches discovered model IDs
+    in a JSON file with a 15-minute TTL, and returns the model list.
+    Returns the FREE_MODELS list by default, refreshed from live discovery
+    when cache is stale or missing.
+    """
+    cached = _load_cache()
+    if cached is not None:
+        return cached
+
+    # Live discovery: scan agy models if agy is available
+    agy_models: list[str] = []
+    try:
+        agy_bin = os.getenv("AGY_BIN", "/home/joao/.local/bin/agy")
+        if os.path.exists(agy_bin) and os.access(agy_bin, os.X_OK):
+            res = subprocess.run(
+                [agy_bin, "list", "--output-format", "json"],
+                capture_output=True, text=True, timeout=15
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                agy_data = json.loads(res.stdout)
+                if isinstance(agy_data, list):
+                    agy_models = [m.get("model", m.get("name", "")) for m in agy_data if m.get("model") or m.get("name")]
+                elif isinstance(agy_data, dict):
+                    agy_models = [agy_data.get("model", agy_data.get("name", ""))]
+    except Exception:
+        agy_models = []
+
+    # Include known free OpenCode models
+    known_models = list(FREE_MODELS)
+
+    # Combine and deduplicate
+    all_models = list(dict.fromkeys(agy_models + known_models))
+    _save_cache(all_models)
+    return all_models
 
 
 def _extract_usage_tokens(usage_obj) -> tuple[int, int]:
