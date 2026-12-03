@@ -20,6 +20,8 @@ OPENCODE_BIN = os.getenv("OPENCODE_BIN", "/home/joao/.bun/bin/opencode")
 LITELLM_URL = os.getenv("LITELLM_URL", "http://localhost:4000/v1/chat/completions")
 API_KEY = os.getenv("LITELLM_API_KEY", "sk-amase-master-key")
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+GITHUB_MODELS_URL = os.getenv("GITHUB_MODELS_URL", "https://models.github.ai/inference/chat/completions")
+GROQ_API_URL = os.getenv("GROQ_API_URL", "https://api.groq.com/openai/v1/chat/completions")
 
 LAST_USAGE = {"tokens_in": 0, "tokens_out": 0, "model": ""}
 
@@ -287,7 +289,7 @@ def query_github_models(prompt: str, system_prompt: str = "", model: str = "open
     if not token:
         return ""
 
-    url = "https://models.github.ai/inference/chat/completions"
+    url = GITHUB_MODELS_URL
     messages = []
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
@@ -417,7 +419,7 @@ def query_fleet(prompt: str, system_prompt: str = "", model_hint: str = None, ti
                         break
     if groq_key:
         try:
-            url = "https://api.groq.com/openai/v1/chat/completions"
+            url = GROQ_API_URL
             messages = []
             if system_prompt:
                 messages.append({"role": "system", "content": system_prompt})
