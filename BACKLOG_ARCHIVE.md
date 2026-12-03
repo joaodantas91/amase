@@ -594,3 +594,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Extract and record input and output token usage directly from agy output in `scripts/fleet.py` and `scripts/settle-task.sh` instead of falling back to stale OpenCode SQLite rows when agy ran.
   - **Files:** `scripts/fleet.py`, `scripts/settle-task.sh`, `tests/test_fleet.py`
   - **Criteria:** python3 -m unittest tests/test_fleet.py && bash -n scripts/settle-task.sh && .amase/test-gate.sh
+
+- [x] **TASK-119: Add free‑API routing entries to LiteLLM config**
+  - **Goal:** Insert Kilo, Mistral, OpenCode Zen, and LLM7.io base URLs into `config/litellm-config.yaml` so LiteLLM can route free‑model calls without hard‑coded secrets.
+  - **Files:** `config/litellm-config.yaml`
+  - **Criteria:** `grep -q 'api.kilo.ai/api/gateway' config/litellm-config.yaml && grep -q 'api.mistral.ai/v1' config/litellm-config.yaml && grep -q 'opencode.ai/zen/v1' config/litellm-config.yaml && grep -q 'api.llm7.io/v1' config/litellm-config.yaml && python -c "import yaml,sys; yaml.safe_load(open('config/litellm-config.yaml'))" && .amase/test-gate.sh`

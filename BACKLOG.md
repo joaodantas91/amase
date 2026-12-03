@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-119: Add free‑API routing entries to LiteLLM config**
-  - **Goal:** Insert Kilo, Mistral, OpenCode Zen, and LLM7.io base URLs into `config/litellm-config.yaml` so LiteLLM can route free‑model calls without hard‑coded secrets.
-  - **Files:** `config/litellm-config.yaml`
-  - **Criteria:** `grep -q 'api.kilo.ai/api/gateway' config/litellm-config.yaml && grep -q 'api.mistral.ai/v1' config/litellm-config.yaml && grep -q 'opencode.ai/zen/v1' config/litellm-config.yaml && grep -q 'api.llm7.io/v1' config/litellm-config.yaml && python -c "import yaml,sys; yaml.safe_load(open('config/litellm-config.yaml'))" && .amase/test-gate.sh`
-
 - [ ] **TASK-120: Wire environment‑based URLs into fleet script**
   - **Goal:** Modify `scripts/fleet.py` to read `KILO_API_URL`, `MISTRAL_API_URL`, `OPENCODE_ZEN_API_URL`, and `LLM7_API_URL` from `os.environ` and use them when constructing API requests.
 
