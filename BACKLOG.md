@@ -564,7 +564,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Files:** `VERSION`, `amase`, `scripts/status.py`
   - **Criteria:** `bash -n amase` exits 0 && `python3 -c "import scripts.status"` exits 0 && grep -q "2.2.0" VERSION
 
-- [ ] **TASK-109: Integrate task_banner.py Lifecycle Hooks into amase Execution Loop**
+- [x] **TASK-109: Integrate task_banner.py Lifecycle Hooks into amase Execution Loop**
   - **Goal:** Invoke `scripts/task_banner.py` hooks inside `amase` at task start, test validation, and settlement stages to render structured ANSI terminal banners.
   - **Files:** `amase`, `scripts/task_banner.py`
   - **Criteria:** `bash -n amase` exits 0 && python3 -m unittest discover -s tests -p "test_*.py"
