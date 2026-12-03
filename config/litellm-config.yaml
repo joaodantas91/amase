@@ -79,6 +79,16 @@ model_list:
       api_base: http://localhost:11434
       drop_params: true
 
+  # ============================================================================
+  # 9. FREE-FLEET (Aggregated Free API Routing)
+  #    Routes to openrouter free tier, groq, and other $0 free models
+  # ============================================================================
+  - model_name: free-fleet
+    litellm_params:
+      model: openrouter/openrouter/free
+      api_key: os.environ/OPEN_ROUTER_API_KEY
+      drop_params: true
+
 router_settings:
   routing_strategy: "least-busy"
   fallbacks:
