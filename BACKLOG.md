@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-115: Remove Legacy Unreferenced Scripts and Update References**
-  - **Goal:** Delete obsolete scripts `scripts/opencode-fleet`, `scripts/scout-tools.py`, and `scripts/switch-model`, verifying no active references remain across tracked code and docs.
-  - **Files:** `scripts/opencode-fleet`, `scripts/scout-tools.py`, `scripts/switch-model`
-  - **Criteria:** test ! -e scripts/opencode-fleet && test ! -e scripts/scout-tools.py && test ! -e scripts/switch-model && ! git grep -Eq "opencode-fleet|scout-tools\.py|switch-model" -- ':!BACKLOG.md' && .amase/test-gate.sh
-
 - [ ] **TASK-116: Document New CLI Commands, Flags, Personas, and Schema in README.md + CLI Sync Test**
   - **Goal:** Update `README.md` to document `amase run`, `amase research`, CLI flags (`--headless`, `--pro`, `--once`, `--set-tier`), Project Manager and Researcher personas, updated config schema, and new scripts (fixing `/home/joao/dev/orchestrator` -> `/home/joao/dev/amase` and `$0` fleet wording), and add README CLI command/flag sync assertions in `tests/test_cli_wiring.py`.
   - **Files:** `README.md`, `tests/test_cli_wiring.py`

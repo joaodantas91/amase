@@ -574,3 +574,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Exclude `.amase-*` and `.amase_*` patterns in `.gitignore` and initialization scripts, untrack existing tracked `.amase-*` files, and ensure worker auto-commit skips staging them.
   - **Files:** `.gitignore`, `scripts/init-project.sh`, `scripts/run-task.sh`, `scripts/dispatch-worker.sh`
   - **Criteria:** bash -n scripts/init-project.sh && bash -n scripts/run-task.sh && bash -n scripts/dispatch-worker.sh && grep -qE "^\.amase[-_]\*" .gitignore && .amase/test-gate.sh
+
+- [x] **TASK-115: Remove Legacy Unreferenced Scripts and Update References**
+  - **Goal:** Delete obsolete scripts `scripts/opencode-fleet`, `scripts/scout-tools.py`, and `scripts/switch-model`, verifying no active references remain across tracked code and docs.
+  - **Files:** `scripts/opencode-fleet`, `scripts/scout-tools.py`, `scripts/switch-model`
+  - **Criteria:** test ! -e scripts/opencode-fleet && test ! -e scripts/scout-tools.py && test ! -e scripts/switch-model && ! git grep -Eq "opencode-fleet|scout-tools\.py|switch-model" -- ':!BACKLOG.md' && .amase/test-gate.sh
