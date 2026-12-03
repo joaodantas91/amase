@@ -589,3 +589,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Promote `agy/gemini-4-hydrogen-medium` as primary model before `gemini-3.8-flash` in `FLEET_MODELS` Pro tier dispatch, and remove duplicate post-settle sentinel execution from the `amase` orchestrator loop.
   - **Files:** `scripts/dispatch-worker.sh`, `amase`
   - **Criteria:** grep -q 'agy/gemini-4-hydrogen-medium' scripts/dispatch-worker.sh && ! grep -q 'sentinel.py' amase && bash -n scripts/dispatch-worker.sh && bash -n amase && .amase/test-gate.sh
+
+- [x] **TASK-118: Parse agy JSON Token Usage in Fleet and Settlement Scripts**
+  - **Goal:** Extract and record input and output token usage directly from agy output in `scripts/fleet.py` and `scripts/settle-task.sh` instead of falling back to stale OpenCode SQLite rows when agy ran.
+  - **Files:** `scripts/fleet.py`, `scripts/settle-task.sh`, `tests/test_fleet.py`
+  - **Criteria:** python3 -m unittest tests/test_fleet.py && bash -n scripts/settle-task.sh && .amase/test-gate.sh
