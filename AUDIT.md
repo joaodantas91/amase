@@ -1,24 +1,13 @@
 **AUDIT.md**
 
 ```
-[MEDIUM] Removal of post‑merge Sentinel audit gate
-- The `amase` script previously invoked `scripts/sentinel.py` after a task completed to run an automated security audit on the merged commit. This call has been removed.
-- Impact: Automatic verification of merged code against security invariants is no longer performed, increasing the risk that malicious or non‑compliant changes reach the repository without detection.
-- Recommendation: Re‑introduce the Sentinel audit step or ensure an equivalent CI job runs the audit on every merge/push.
+[HIGH] Deletion of historical audit record  
+- The `AUDIT.md` file has been cleared, erasing the previous audit summary and the documented removal of the post‑merge Sentinel audit gate. This eliminates traceability of past security checks and disables the automatic verification step that ensures every merge complies with security invariants, increasing the risk of undetected malicious or non‑compliant changes reaching the main branch.
 
-[LOW] Deletion of historical audit record
-- The previous `AUDIT.md` content, which documented the last successful audit (`Core invariants verified clean`), has been cleared.
-- Impact: Loss of traceability makes it harder to verify when the last clean audit occurred and may impede compliance audits.
-- Recommendation: Restore a summary line (e.g., `Core invariants verified clean`) after each audit run to maintain an auditable trail.
+[MEDIUM] New helper functions lack test coverage and explicit schema validation  
+- `_extract_usage_tokens` and `_extract_agy_text` are added without accompanying unit tests or integration into the existing validation framework. While they perform defensive type checks, they may be fed malformed or malicious payloads elsewhere in the codebase. Ensure these helpers are exercised by tests and that any caller validates the shape of incoming JSON before invoking them.
 
-[INFO] No new executable code introduced
-- The changes to `dispatch-worker.sh` only reorder an array entry; no new commands, external inputs, or file paths are introduced.
-- No injection vectors, prototype pollution, permission escalations, or secret exposures were added.
+[LOW] Potential code duplication (PONYTAIL Rung 2)  
+- The newly introduced utilities appear to replicate functionality that often exists in shared modules (e.g., generic token counters or text extractors). Verify whether equivalent helpers already live in a common library; if so, consolidate to avoid maintenance overhead and hidden inconsistencies.
 
-[INFO] No code duplication detected
-- No new helper functions or utilities were added; existing code was merely reordered.
-
-[INFO] Input validation and error handling unchanged
-- No new user‑controlled inputs were introduced; existing validation remains intact.
-
-Core invariants verified clean (aside from the noted regressions above).
+[INFO] No injection, prototype‑pollution, or permission‑escalation risks introduced
