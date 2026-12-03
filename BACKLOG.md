@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-122: Extend scripts/doctor.py to verify new API keys**
-  - **Goal:** Update `scripts/doctor.py` to read the five new environment variables and emit a warning if any are unset, keeping the script lightweight and using only the Python standard library.
-  - **Files:** `scripts/doctor.py`
-  - **Criteria:** `grep -q 'OPEN_ROUTER_API_KEY' scripts/doctor.py && grep -q 'KILO_API_KEY' scripts/doctor.py && grep -q 'MISTRAL_API_KEY' scripts/doctor.py && grep -q 'OPENCODE_ZEN_API_KEY' scripts/doctor.py && grep -q 'LLM7_API_KEY' scripts/doctor.py && python -m py_compile scripts/doctor.py && .amase/test-gate.sh`
-
 - [ ] **TASK-123: Implement live model discovery with cache in scripts/fleet.py**
   - **Goal:** Add `scripts/fleet.py` that scans agy and OpenCode model directories, caches the discovered model IDs in a JSON file, and exposes a `get_models()` helper.
   - **Files:** `scripts/fleet.py`
