@@ -306,11 +306,18 @@ if [[ -f "$AUDIT_FILE" ]] && [[ -s "$AUDIT_FILE" ]]; then
     commit -m "chore(settle): add sentinel audit output to AUDIT.md" >/dev/null 2>&1 || true
 fi
 
-# 5. Mark the task as [x] in BACKLOG.md and commit on main.
+# 5. Mark the task as [x] in BACKLOG.md, archive completed tasks, and commit on main.
 if [[ -f "$BACKLOG_FILE" ]]; then
   echo "[+] Marking $TASK_ID as [x] in BACKLOG.md..."
   sed -i "s/^\(- \[ \] \*\*$TASK_ID:\)/- [x] **$TASK_ID:/" "$BACKLOG_FILE"
+  if [[ -f "$ORCHESTRATOR_DIR/scripts/archive_backlog.py" ]]; then
+    echo "[+] Archiving completed tasks from BACKLOG.md..."
+    python3 "$ORCHESTRATOR_DIR/scripts/archive_backlog.py" --repo "$TARGET_REPO" || echo "[-] Warning: Backlog archival failed, continuing settlement."
+  fi
   git -C "$TARGET_REPO" add "$BACKLOG_FILE"
+  if [[ -f "$TARGET_REPO/BACKLOG_ARCHIVE.md" ]]; then
+    git -C "$TARGET_REPO" add "$TARGET_REPO/BACKLOG_ARCHIVE.md"
+  fi
   git -C "$TARGET_REPO" -c user.name="AMASE Settle" -c user.email="settle@amase.local" \
     commit -m "chore(settle): mark $TASK_ID as [x] in BACKLOG.md" >/dev/null 2>&1 || true
   echo "[+] BACKLOG.md updated."
