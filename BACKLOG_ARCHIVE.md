@@ -30,7 +30,7 @@ Maintained autonomously to keep active task context dense and under token budget
 - [x] **TASK-05: Open-Source Tool Ingestion for Token Reduction & AST Symbol Indexing**
   - **Goal:** Scout, benchmark, and integrate open-source CLI utilities to drastically cut LLM token consumption in worker tasks.
   - **Candidates:** AST outline extractors (`tree-sitter`, `ctags`), token-minified packing (`repomix`), and prompt compression wrappers (`llm-compressor`, `selective-context`).
-  - **Files:** `scripts/scout-tools.py`, `scripts/run-task.sh`, `docs/OPEN_SOURCE_TOOL_REGISTRY.md`.
+  - **Files:** `scripts/run-task.sh`, `docs/OPEN_SOURCE_TOOL_REGISTRY.md` (plus removed legacy scout-tools script).
   - **Criteria:** Produces a verified registry of $0/open-source tools that can reduce input context by at least 40% before dispatching child workers.
 
 - [x] **TASK-06: Inject AST Symbol Outlines into generate-agent.sh Prompt Envelope**
@@ -100,12 +100,12 @@ Maintained autonomously to keep active task context dense and under token budget
 
 - [x] **TASK-19: Portable Orchestrator Root Resolution in Persona Runners**
   - **Goal:** Replace hardcoded `/home/joao/dev/orchestrator/...` persona, skill, and Litellm paths in the persona runners and model switcher with a root derived from each script's own location so the orchestrator works from any checkout.
-  - **Files:** `scripts/scout.py`, `scripts/sentinel.py`, `scripts/designer.py`, `scripts/switch-model`.
-  - **Criteria:** `grep -rn '/home/joao/dev/orchestrator' scripts/*.py scripts/switch-model` returns no matches (exit 1); `bash -n scripts/switch-model` exits 0; `python3 -m py_compile scripts/scout.py scripts/sentinel.py scripts/designer.py` exits 0; `.amase/test-gate.sh` passes.
+  - **Files:** `scripts/scout.py`, `scripts/sentinel.py`, `scripts/designer.py` (plus removed legacy model-switcher script).
+  - **Criteria:** `grep -rn '/home/joao/dev/orchestrator' scripts/*.py` returns no matches (exit 1); `python3 -m py_compile scripts/scout.py scripts/sentinel.py scripts/designer.py` exits 0; `.amase/test-gate.sh` passes.
 
 - [x] **TASK-20: Fix ORCHESTRATOR_ROOT dirname resolution in persona runners**
-  - **Goal:** In `scripts/scout.py`, `scripts/sentinel.py`, `scripts/designer.py`, and `scripts/switch-model`, fix `ORCHESTRATOR_ROOT = os.path.dirname(SCRIPTS_DIR)` so it resolves to the repo root instead of parent directory.
-  - **Files:** `scripts/scout.py`, `scripts/sentinel.py`, `scripts/designer.py`, `scripts/switch-model`.
+  - **Goal:** In `scripts/scout.py`, `scripts/sentinel.py`, and `scripts/designer.py` (and removed legacy model-switcher script), fix `ORCHESTRATOR_ROOT = os.path.dirname(SCRIPTS_DIR)` so it resolves to the repo root instead of parent directory.
+  - **Files:** `scripts/scout.py`, `scripts/sentinel.py`, `scripts/designer.py`.
   - **Criteria:** `python3 -c "import os, sys; sys.path.insert(0, 'scripts'); from scout import ORCHESTRATOR_ROOT; assert os.path.exists(os.path.join(ORCHESTRATOR_ROOT, 'personas', 'scout.md'))"` exits 0; `.amase/test-gate.sh` passes.
 
 - [x] **TASK-21: Fix Sentinel Diff Retrieval & Add Deterministic Dry-Run**
