@@ -6,6 +6,7 @@ permission escalation, resource leaks, and code duplication (PONYTAIL Rung 2 vio
 Outputs report to AUDIT.md.
 """
 import os
+import re
 import sys
 import json
 import time
@@ -20,6 +21,9 @@ from fleet import query_fleet, get_last_usage
 from telemetry import record as record_telemetry
 
 MODEL = os.getenv("SENTINEL_MODEL", "sentinel-fleet")
+
+AUDIT_PATH = os.path.join(ORCHESTRATOR_ROOT, "AUDIT.md")
+BACKLOG_PATH = os.path.join(ORCHESTRATOR_ROOT, "BACKLOG.md")
 
 
 def build_audit_prompt(diff: str) -> str:
@@ -37,6 +41,39 @@ Format your response following the AUDIT.md contract:
 - [CRITICAL] / [HIGH] / [MEDIUM] / [LOW] / [INFO]
 If clean, report 'Core invariants verified clean'.
 """
+
+
+def _write_audit_table(result: str) -> None:
+    severity_match = re.search(r'^- \[(CRITICAL|HIGH|MEDIUM|LOW|INFO)\]', result, re.MULTILINE)
+    severity = severity_match.group(1) if severity_match else "INFO"
+    table = (
+        "| Severity | Description |\n"
+        "|----------|-------------|\n"
+        f"| [*{severity}*] | {result.strip()} |\n"
+    )
+    with open(AUDIT_PATH, "w", encoding="utf-8") as f:
+        f.write("**AUDIT.md**\n")
+        f.write("```markdown\n")
+        f.write(table)
+        f.write("```\n")
+        f.write("---\n")
+
+
+def _route_sec_items(result: str) -> None:
+    sec_items = re.findall(r'TASK-SEC-\d+', result)
+    if sec_items:
+        existing = ""
+        try:
+            with open(BACKLOG_PATH, "r", encoding="utf-8") as f:
+                existing = f.read()
+        except FileNotFoundError:
+            existing = ""
+        appended = False
+        for item in sec_items:
+            if item not in existing:
+                with open(BACKLOG_PATH, "a", encoding="utf-8") as f:
+                    f.write(f"- [ ] {item}\n")
+                appended = True
 
 
 def run_audit(target_dir, base_ref="HEAD~1"):
@@ -72,6 +109,8 @@ def run_audit(target_dir, base_ref="HEAD~1"):
             )
         except Exception:
             pass
+        _write_audit_table(result or "")
+        _route_sec_items(result or "")
         if result:
             print(result)
             return result
