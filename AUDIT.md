@@ -1,30 +1,43 @@
+**AUDIT.md**
+
+```
 # Sentinel Audit Report
-
-**Target Diff:** Dynamic version resolution via root `VERSION` file (v2.2.0) across `amase` bash CLI and `scripts/status.py`.
-
----
-
-### Audit Analysis
-
-1. **Security & Injection Risks:**
-   - In `amase`: `head -n 1 "$SCRIPT_DIR/VERSION" 2>/dev/null | tr -d '[:space:]'` safely strips whitespace and trims. Version string is parameter expanded (`${AMASE_VERSION#v}`) and output via static string printing without `eval` or unquoted interpolation into subshells. No command or shell injection vectors.
-   - In `scripts/status.py`: `get_version()` safely checks `os.path.isfile`, opens with UTF-8 encoding in a guarded try/except block, and falls back to `"2.2.0"`. No path traversal or deserialization risk.
-2. **Prototype Pollution & Insecure Object Manipulation:**
-   - None. Pure string/path operations.
-3. **Permission Escalation, Network/File Access & Secrets:**
-   - Zero network access or credentials.
-   - Standard file read permissions (`0644`) for `VERSION`. Safe degradation if unreadable.
-4. **Code Duplication (PONYTAIL Rung 2):**
-   - Centralizes version definition in root `VERSION`, eliminating hardcoded version drift between Python scripts and Bash wrappers.
-5. **Input/Schema Validation & Error Boundaries:**
-   - Bash: Guarded by `[[ -f "$SCRIPT_DIR/VERSION" ]]` and fallback `${AMASE_VERSION:-2.2.0}`.
-   - Python: Guarded by `os.path.isfile` and `try...except Exception` fallback to default string.
+## Target Diff: Added `render_task_banner` helper and task start metadata in `amase` CLI
 
 ---
 
 ### Findings
 
-- `[INFO]` Single source of truth introduced for orchestrator version via `VERSION` (`2.2.0`).
-- `[INFO]` Robust fallbacks present in both bash and python implementations if `VERSION` is missing or unreadable.
+- **[MEDIUM] Input Validation / Path Traversal**
+  - `render_task_banner` receives `task_id`, `worktree`, and `branch` values that originate from external inputs (e.g., user‑provided task identifiers).  
+  - These values are concatenated into filesystem paths (`WORKTREE_PATH="$TARGET_DIR/.worktrees/$TASK_ID"` and `BRANCH_NAME="feature/$TASK_ID"`).  
+  - No sanitization or validation is performed to ensure `TASK_ID` does not contain path‑traversal sequences (`../`) or other unsafe characters.  
+  - If an attacker can influence `TASK_ID`, they could cause the script to read/write outside the intended `.worktrees` directory or create malformed Git branch names, potentially leading to privilege escalation or repository corruption.
 
-**Verdict:** `Core invariants verified clean`
+- **[INFO] Command/Injection Safety**
+  - Arguments are assembled into a Bash array (`cmd`) and executed via `"${cmd[@]}"`. This avoids word‑splitting and prevents command injection via the supplied parameters.
+  - The script checks for the existence of `task_banner.py` before invoking it, and any errors from the Python call are silenced (`|| true`). No direct `eval` or unsafe string interpolation is used.
+
+- **[INFO] Prototype Pollution / Object Manipulation**
+  - The added code is pure Bash string handling; no object prototypes or mutable globals are altered.
+
+- **[INFO] Permission & Credential Hygiene**
+  - No new network calls, file permission changes, or credential handling are introduced.
+
+- **[INFO] Code Duplication (PONYTAIL Rung 2)**
+  - The new `render_task_banner` helper does not duplicate existing utilities within the repository. It encapsulates banner rendering that previously was inlined in the script.
+
+- **[INFO] Error Boundaries**
+  - The Python invocation is wrapped with `2>/dev/null || true`, ensuring failures do not abort the main workflow. However, this also suppresses useful error information; consider logging failures for observability.
+
+---
+
+### Verdict
+Core invariants verified **with** a **[MEDIUM]** finding regarding missing input validation for task identifiers. Remediation is recommended to sanitize `TASK_ID` (and related inputs) before constructing filesystem paths or Git branch names.
+
+--- 
+
+**Remediation Suggestion (TASK-SEC-001)**
+- Implement a validation function that:
+  - Rejects or sanitizes characters such as `/`, `\`, `..`, and whitespace in `TASK_ID`.
+  - Ensures the resulting `WORKTREE_PATH` stays within `$TARGET_DIR/.worktrees/`.
