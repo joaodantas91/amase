@@ -1,25 +1,13 @@
-**AUDIT.md**
+# AUDIT.md
 
-```
-[HIGH] Deletion of historical audit record
------- The `AUDIT.md` file was completely cleared in this commit, erasing prior audit summaries and removing the documented post‑merge Sentinel audit gate. This eliminates traceability of past security checks and disables the automatic verification step that ensures every merge complies with security invariants, increasing the risk of undetected malicious or non‑compliant changes reaching the main branch.
+**Findings**
 
-[MEDIUM] Introduction of additional empty API‑key placeholders
------- New environment variables (`KILO_API_KEY`, `MISTRAL_API_KEY`, `OPENCODE_ZEN_API_KEY`, `LLM7_API_KEY`) are added with empty default values. While they do not contain secrets, their presence may encourage developers to commit real keys directly into the repository or rely on insecure defaults, expanding the attack surface if proper secret‑management practices are not enforced.
-
-[INFO] No injection or deserialization risks introduced
------- The diff only modifies configuration files; no code changes were made that could introduce command, SQL, template, path‑traversal, or unsafe deserialization vulnerabilities.
-
-[INFO] No prototype‑pollution or unsafe object manipulation detected
------- No dynamic property assignments, `Object.assign`, spread operators, or similar patterns were added.
-
-[INFO] No permission escalation or broad scope access changes
------- No code was added that alters file‑system, network, or process permissions.
-
-[INFO] No code duplication (PONYTAIL Rung 2) identified
------- The changes are limited to environment configuration; no new helper functions or utilities were introduced that duplicate existing shared modules.
-
-[INFO] Input/schema validation unchanged
------- No new runtime inputs were added; therefore existing validation remains sufficient.
-
-```
+| Severity | Description |
+|----------|-------------|
+| **[HIGH]** | **Deletion of historical audit record** – The commit completely removes `AUDIT.md`, erasing prior audit summaries and the documented post‑merge Sentinel audit gate. This destroys traceability of past security checks and disables the automatic verification step that ensures every merge complies with security invariants, increasing the risk of undetected malicious or non‑compliant changes reaching the main branch. |
+| **[MEDIUM]** | **Missing validation of `TASK_ID` and `TARGET_REPO`** – The script now accepts arbitrary values for `TASK_ID` and `TARGET_REPO` without sanitisation. These values are later interpolated into branch names (`feature/$TASK_ID`) and filesystem paths (`$WORKTREE_PATH`). If malicious input contains characters such as `..`, spaces, or shell‑special symbols, it could lead to path‑traversal, malformed branch names, or command‑injection when the variables are used in subsequent `git` commands (not shown in this diff). |
+| **[LOW]** | **Broad repository auto‑discovery** – When `TARGET_REPO` is omitted, the script falls back to the current working directory (or its git top‑level). Running the script from an unintended directory could cause it to act on the wrong repository, potentially exposing or modifying files outside the intended scope. |
+| **[INFO]** | No new command, SQL, template, or unsafe deserialization vectors introduced. |
+| **[INFO]** | No prototype‑pollution or unsafe object manipulation detected. |
+| **[INFO]** | No credential exposure or permission‑escalation changes. |
+| **[INFO]** | No code duplication (PONYTAIL Rung 2) – no new helper
