@@ -140,6 +140,46 @@ class TestCliAndRoutingWiring(unittest.TestCase):
                 self.assertIn("PROJECT SCOPE BOUNDARIES", res.stdout)
                 self.assertIn(expected_section, res.stdout)
 
+    def test_init_project_writes_and_heals_agents_md_invariants(self):
+        init_script = os.path.join(REPO_ROOT, "scripts", "init-project.sh")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res = subprocess.run(
+                ["bash", init_script, tmpdir],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            agents_path = os.path.join(tmpdir, "AGENTS.md")
+            with open(agents_path, "r") as f:
+                content = f.read()
+            for expected in (
+                "amase status",
+                "amase task",
+                "amase run",
+                "Orchestrator Invariants",
+                "CAVEMAN",
+                "PONYTAIL",
+                "CHISLE",
+            ):
+                self.assertIn(expected, content)
+
+            # Simulate pre-existing AGENTS.md without AMASE protocol and verify --heal prepends it
+            with open(agents_path, "w") as f:
+                f.write("# Custom Project Rules\n")
+            heal_res = subprocess.run(
+                ["bash", init_script, tmpdir, "--heal"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(heal_res.returncode, 0, heal_res.stderr)
+            with open(agents_path, "r") as f:
+                healed = f.read()
+            self.assertIn("amase status", healed)
+            self.assertIn("amase task", healed)
+            self.assertIn("# Custom Project Rules", healed)
+
 
 if __name__ == "__main__":
     unittest.main()

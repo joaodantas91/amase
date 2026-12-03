@@ -235,32 +235,37 @@ chmod +x "$TARGET_DIR/.amase/test-gate.sh"
 AGENTS_FILE="$TARGET_DIR/AGENTS.md"
 if [[ ! -f "$AGENTS_FILE" ]]; then
   cat > "$AGENTS_FILE" <<'AGENTS'
-# Project AI Protocol
+# Project AI Protocol (AMASE Orchestrator)
 
 When an AI assistant or coordinator is opened in this repository:
 
-1. **NEVER modify or write code directly in the assistant/coordinator session.**
-   AMASE is an external CLI binary (`amase` or `~/.local/bin/amase`). Always invoke it via `run_command` in the terminal and do not emulate workers or edit files yourself.
-   All implementation, refactoring, testing, and debugging are executed exclusively by child worker personas via the $0 Free Fleet in isolated git worktrees.
+1. **Hard Barrier — Zero Direct Code Edits or Local Execution:**
+   - **NEVER** create, edit, or delete source files, `tests/`, dependency manifests, or `.amase/scope.md` directly in the assistant/coordinator session.
+   - **NEVER** run project build, install, lint, or test commands directly, or grep codebase internals during triage.
+   - **External CLI Only:** AMASE is an external CLI binary (`amase` or `~/.local/bin/amase`). Always invoke it via `run_command` in the terminal and do not emulate workers.
+   - All implementation, refactoring, testing, and debugging are executed exclusively by child worker personas via the $0 Free Fleet in isolated git worktrees (`.worktrees/<TASK-ID>`).
 
 2. **One-Command Autonomous Execution:**
-   - **Inspect Status:** Run `amase status` for an instant unified status overview.
-   - **Execute Tasks:** Run `amase` (or `amase run`) in the terminal.
-   - **DO NOT** read internal orchestrator scripts (`run-task.sh`, `settle-task.sh`, `amase` source) or manually commit files. AMASE handles governance auto-healing, git auto-syncing, worker dispatching ($0 models), deterministic test gates, and git settlement autonomously.
+   - **Inspect Status:** Run `amase status` for project type, `BACKLOG.md` state, worktrees, and fleet health (`amase doctor` if degraded).
+   - **Shape Tasks:** Run `amase task "<goal>"` to route objectives through Project Manager (`pm`) into atomic `BACKLOG.md` slices.
+   - **Execute Tasks:** Run `amase` (or `amase run`, `amase --once`, `amase parallel`) in the terminal. Use `amase abort <TASK-ID>` to clean stalled worktrees.
+   - **DO NOT** read internal orchestrator scripts (`run-task.sh`, `settle-task.sh`, `amase` source) or manually commit files. AMASE handles governance auto-healing, git auto-syncing, worker dispatching ($0 models), `.amase/test-gate.sh` verification (exit 0), sequential git settlement, and post-merge Sentinel security audits (`AUDIT.md`) autonomously.
 
-3. **Invariants:**
+3. **Orchestrator Invariants:**
    - **CAVEMAN**: Terse, factual updates. Zero conversational filler or pleasantries.
    - **PONYTAIL**: Minimal working diffs, YAGNI, standard library first.
-   - **CHISLE**: Strict context hygiene.
+   - **CHISLE**: Strict context hygiene. Never paste full logs, diffs, or file dumps.
+   - **SECURITY GATE**: Unresolved `[CRITICAL]`/`[HIGH]` `AUDIT.md` items (`TASK-SEC-*`) take priority over feature work.
 AGENTS
 elif ! grep -q "amase status" "$AGENTS_FILE" 2>/dev/null; then
   TMP_AGENTS=$(mktemp)
   cat > "$TMP_AGENTS" <<'AGENTS'
 # AMASE Coordinator Protocol
 When an AI assistant or coordinator is opened in this repository:
-- Run `amase status` to inspect project and backlog state.
-- Run `amase` (or `amase run`) in the terminal to execute backlog tasks autonomously.
-- NEVER modify or write code directly in the assistant session; AMASE is an external CLI binary (`amase`). Child workers execute tasks in isolated worktrees via the $0 Free Fleet.
+- Run `amase status` to inspect project and backlog state (`amase doctor` if degraded).
+- Run `amase task "<goal>"` to shape new objectives into `BACKLOG.md`, and `amase` (or `amase run`) to execute tasks autonomously.
+- NEVER modify code, run tests directly, or grep internals in the coordinator session; AMASE is an external CLI binary (`amase`). Child workers execute in isolated worktrees via the $0 Free Fleet.
+- Invariants: **CAVEMAN** (terse updates), **PONYTAIL** (minimal diffs, YAGNI), **CHISLE** (strict context hygiene).
 
 AGENTS
   cat "$AGENTS_FILE" >> "$TMP_AGENTS"
