@@ -569,3 +569,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Compress `prompts/design.md` below 3072 bytes (768 tokens) while preserving core visual tokens, style rules, and layout constraints so strict token audit passes.
   - **Files:** `prompts/design.md`
   - **Criteria:** python3 scripts/token_audit.py --strict && test $(wc -c < prompts/design.md) -le 3072
+
+- [x] **TASK-114: Ignore and Untrack Runtime Artifacts Across Git and Scripts**
+  - **Goal:** Exclude `.amase-*` and `.amase_*` patterns in `.gitignore` and initialization scripts, untrack existing tracked `.amase-*` files, and ensure worker auto-commit skips staging them.
+  - **Files:** `.gitignore`, `scripts/init-project.sh`, `scripts/run-task.sh`, `scripts/dispatch-worker.sh`
+  - **Criteria:** bash -n scripts/init-project.sh && bash -n scripts/run-task.sh && bash -n scripts/dispatch-worker.sh && grep -qE "^\.amase[-_]\*" .gitignore && .amase/test-gate.sh

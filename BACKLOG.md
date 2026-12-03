@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-114: Ignore and Untrack Runtime Artifacts Across Git and Scripts**
-  - **Goal:** Exclude `.amase-*` and `.amase_*` patterns in `.gitignore` and initialization scripts, untrack existing tracked `.amase-*` files, and ensure worker auto-commit skips staging them.
-  - **Files:** `.gitignore`, `scripts/init-project.sh`, `scripts/run-task.sh`, `scripts/dispatch-worker.sh`
-  - **Criteria:** bash -n scripts/init-project.sh && bash -n scripts/run-task.sh && bash -n scripts/dispatch-worker.sh && grep -qE "^\.amase[-_]\*" .gitignore && .amase/test-gate.sh
-
 - [ ] **TASK-115: Remove Legacy Unreferenced Scripts and Update References**
   - **Goal:** Delete obsolete scripts `scripts/opencode-fleet`, `scripts/scout-tools.py`, and `scripts/switch-model`, verifying no active references remain across tracked code and docs.
   - **Files:** `scripts/opencode-fleet`, `scripts/scout-tools.py`, `scripts/switch-model`
