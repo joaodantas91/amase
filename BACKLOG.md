@@ -608,3 +608,21 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Goal:** Extract and record input and output token usage directly from agy output in `scripts/fleet.py` and `scripts/settle-task.sh` instead of falling back to stale OpenCode SQLite rows when agy ran.
   - **Files:** `scripts/fleet.py`, `scripts/settle-task.sh`, `tests/test_fleet.py`
   - **Criteria:** python3 -m unittest tests/test_fleet.py && bash -n scripts/settle-task.sh && .amase/test-gate.sh
+
+- [ ] **TASK-119: Add free‑API routing entries to LiteLLM config**
+  - **Goal:** Insert Kilo, Mistral, OpenCode Zen, and LLM7.io base URLs into `config/litellm-config.yaml` so LiteLLM can route free‑model calls without hard‑coded secrets.
+  - **Files:** `config/litellm-config.yaml`
+  - **Criteria:** `grep -q 'api.kilo.ai/api/gateway' config/litellm-config.yaml && grep -q 'api.mistral.ai/v1' config/litellm-config.yaml && grep -q 'opencode.ai/zen/v1' config/litellm-config.yaml && grep -q 'api.llm7.io/v1' config/litellm-config.yaml && python -c "import yaml,sys; yaml.safe_load(open('config/litellm-config.yaml'))" && .amase/test-gate.sh`
+
+- [ ] **TASK-120: Wire environment‑based URLs into fleet script**
+  - **Goal:** Modify `scripts/fleet.py` to read `KILO_API_URL`, `MISTRAL_API_URL`, `OPENCODE_ZEN_API_URL`, and `LLM7_API_URL` from `os.environ` and use them when constructing API requests.
+
+- [ ] **TASK-121: Add new API key placeholders to .env.example**
+  - **Goal:** Insert `OPEN_ROUTER_API_KEY`, `KILO_API_KEY`, `MISTRAL_API_KEY`, `OPENCODE_ZEN_API_KEY`, and `LLM7_API_KEY` entries with empty values into the root `.env.example` file.
+  - **Files:** `.env.example`
+  - **Criteria:** `grep -q '^OPEN_ROUTER_API_KEY=' .env.example && grep -q '^KILO_API_KEY=' .env.example && grep -q '^MISTRAL_API_KEY=' .env.example && grep -q '^OPENCODE_ZEN_API_KEY=' .env.example && grep -q '^LLM7_API_KEY=' .env.example && .amase/test-gate.sh`
+
+- [ ] **TASK-122: Extend scripts/doctor.py to verify new API keys**
+  - **Goal:** Update `scripts/doctor.py` to read the five new environment variables and emit a warning if any are unset, keeping the script lightweight and using only the Python standard library.
+  - **Files:** `scripts/doctor.py`
+  - **Criteria:** `grep -q 'OPEN_ROUTER_API_KEY' scripts/doctor.py && grep -q 'KILO_API_KEY' scripts/doctor.py && grep -q 'MISTRAL_API_KEY' scripts/doctor.py && grep -q 'OPENCODE_ZEN_API_KEY' scripts/doctor.py && grep -q 'LLM7_API_KEY' scripts/doctor.py && python -m py_compile scripts/doctor.py && .amase/test-gate.sh`
