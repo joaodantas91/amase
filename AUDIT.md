@@ -1,33 +1,18 @@
 **AUDIT.md**
 
-```
 # Sentinel Audit Report
-## Target Diff: Removal of previous audit file and documentation update in `scripts/init-project.sh`
+## Target Diff: `scripts/settle-task.sh` enhancements & removal of previous `AUDIT.md`
 
-----
+---
+
 ### Findings
 
-- **[INFO] Audit File Deletion**
-  - The diff deletes the existing `AUDIT.md` file, which previously contained a security assessment of the `render_task_banner` helper.  
-  - While the removal itself does not introduce a runtime vulnerability, it eliminates historical audit evidence that could be useful for future reviews and compliance tracking.  
-  - Recommendation: Preserve prior audit reports (e.g., archive them under `docs/audits/` or version‑control them with a distinct tag) before deletion, or merge the relevant findings into the new audit.
+| Severity | Category | Description |
+|----------|----------|-------------|
+| **[LOW]** | **Input Sanitization / Command Construction** | The `sed` command uses the variable `$TASK_ID` directly inside a double‑quoted replacement pattern: <br>`sed -i "s/^\(- \[ \] \*\*$TASK_ID:\)/- [x] **$TASK_ID:/" "$BACKLOG_FILE"` <br>If `$TASK_ID` contains characters that are meaningful to `sed` (e.g., `/`, `\`, `[` , `]`, `*`, newline), the substitution may behave unexpectedly or corrupt `BACKLOG.md`. Additionally, maliciously crafted `$TASK_ID` could inject new lines into the Git commit message (`git commit -m "chore(settle): mark $TASK_ID …"`), potentially polluting the repository history. <br>**Recommendation:** Validate `$TASK_ID` against a strict pattern (e.g., `^[A-Z0-9_-]+$`) before use, or escape it with `sed`‑safe quoting (`printf '%s\n' "$TASK_ID" | sed -e 's/[\/&]/\\&/g'`). |
 
-- **[INFO] Documentation‑Only Changes**
-  - The modifications to `scripts/init-project.sh` only extend the embedded `AGENTS.md` heredoc with additional guidance text.  
-  - No new executable code, command construction, or external I/O has been introduced.  
-  - The heredoc delimiter is quoted (`<<'AGENTS'`), preventing variable interpolation and mitigating injection risks.
+| **[LOW]** | **Path / Script Execution Hygiene** | The script conditionally executes a Python helper: <br>`python3 "$ORCHESTRATOR_DIR/scripts/archive_backlog.py" --repo "$TARGET_REPO"` <br>If the environment variables `$ORCHESTRATOR_DIR` or `$TARGET_REPO` are under attacker control, an adversary could cause the execution of an unexpected script (path‑traversal) or point the archival process at an unintended repository. <br>**Recommendation:** Verify that `$ORCHESTRATOR_DIR` resolves to a trusted directory (e.g., `[[ $ORCHESTRATOR_DIR = /opt/orchestrator ]]`) and that `$TARGET_REPO` is a valid repository path (no `..` components). |
 
-- **[INFO] No New Security Risks Detected**
-  - **Injection Vectors:** No command, SQL, template, or path‑traversal constructions were added.
-  - **Prototype Pollution / Object Manipulation:** The script remains pure Bash; no objects or prototypes are manipulated.
-  - **Permission & Credential Hygiene:** No new file permission changes, network calls, or credential handling were introduced.
-  - **Code Duplication (PONYTAIL Rung 2):** No helper functions or utilities were added; only static documentation.
-  - **Input Validation / Error Boundaries:** No new inputs are processed; existing logic unchanged.
+| **[INFO]** | **Audit File Deletion** | The diff deletes the previous `AUDIT.md`. This does not introduce a runtime vulnerability, but it removes historical audit evidence. <br>**Recommendation:** Archive past audit reports (e.g., move to `docs/audits/` or tag a commit) before deletion to retain traceability. |
 
-----
-### Verdict
-Core invariants verified **clean**. No critical, high, medium, or low severity issues were introduced by this diff. The only informational note concerns the removal of the previous `AUDIT.md`; consider archiving past audit reports for traceability.
-
-```
-
-*No `[CRITICAL]` or `[HIGH]` findings; therefore no remediation tasks are added to `BACKLOG.md`.*
+| **[INFO]** | **Injection Vectors** | No new command, SQL, template, or path‑traversal constructions were added beyond the points noted above. The heredoc usage in
