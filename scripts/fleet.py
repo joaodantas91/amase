@@ -413,7 +413,8 @@ def query_fleet(prompt: str, system_prompt: str = "", model_hint: str = None, ti
         cfg_path = os.path.join(os.getcwd(), ".amase", "config.json")
         if os.path.exists(cfg_path):
             try:
-                with open(cfg_path) as cf:
+                u_req = urllib.request.Request("file://" + cfg_path)
+                with urllib.request.urlopen(u_req, timeout=5) as cf:
                     if json.load(cf).get("model_tier") == "pro":
                         use_pro = True
             except Exception:
