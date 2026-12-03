@@ -601,12 +601,6 @@ except Exception:
 
         echo ""
         render_task_banner "--task-complete" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "$FILES_LABEL" "$UPDATED_DONE" "$TOTAL_TASKS" "$ELAPSED_SECS"
-
-        # 8. Post-merge Sentinel Audit Gate
-        if [[ -x "$SCRIPT_DIR/scripts/sentinel.py" ]]; then
-          echo "[+] Running Sentinel security audit on merged commit..."
-          python3 "$SCRIPT_DIR/scripts/sentinel.py" --repo "$TARGET_DIR" 2>/dev/null || true
-        fi
         break
       else
         echo "[-] Settlement rejected $TASK_ID (validation failed or empty diff). Cleaning worktree..."

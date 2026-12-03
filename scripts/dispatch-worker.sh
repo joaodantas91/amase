@@ -84,9 +84,9 @@ fi
 if [[ "$MODEL_TIER" == "pro" ]]; then
   if [[ -x "$AGY_BIN" ]]; then
     FLEET_MODELS=(
+      "agy/gemini-4-hydrogen-medium"
       "agy/gemini-3.8-flash-medium"
       "agy/gemini-3.8-flash-high"
-      "agy/gemini-4-hydrogen-medium"
       "${FLEET_MODELS[@]}"
     )
   else

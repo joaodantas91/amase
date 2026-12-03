@@ -197,16 +197,16 @@ class TestStreamFilter(unittest.TestCase):
         with open(dispatch_path, "r", encoding="utf-8") as f:
             dispatch_src = f.read()
 
+        self.assertIn("agy/gemini-4-hydrogen-medium", dispatch_src)
         self.assertIn("agy/gemini-3.8-flash-medium", dispatch_src)
         self.assertIn("agy/gemini-3.8-flash-high", dispatch_src)
-        self.assertIn("agy/gemini-4-hydrogen-medium", dispatch_src)
+        self.assertLess(
+            dispatch_src.index("agy/gemini-4-hydrogen-medium"),
+            dispatch_src.index("agy/gemini-3.8-flash-medium"),
+        )
         self.assertLess(
             dispatch_src.index("agy/gemini-3.8-flash-medium"),
             dispatch_src.index("agy/gemini-3.8-flash-high"),
-        )
-        self.assertLess(
-            dispatch_src.index("agy/gemini-3.8-flash-high"),
-            dispatch_src.index("agy/gemini-4-hydrogen-medium"),
         )
         self.assertIn("stream_filter.py", dispatch_src)
         self.assertIn("--last-activity", dispatch_src)
