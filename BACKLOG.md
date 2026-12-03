@@ -569,7 +569,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Files:** `amase`, `scripts/task_banner.py`
   - **Criteria:** `bash -n amase` exits 0 && python3 -m unittest discover -s tests -p "test_*.py"
 
-- [ ] **TASK-110: Update AGENTS.md Template in init-project.sh with Orchestrator Invariants**
+- [x] **TASK-110: Update AGENTS.md Template in init-project.sh with Orchestrator Invariants**
   - **Goal:** Refresh the embedded `AGENTS.md` template in `scripts/init-project.sh` to enforce one-command autonomous execution, CLI invocation, and core protocol invariants.
   - **Files:** `scripts/init-project.sh`
   - **Criteria:** `bash -n scripts/init-project.sh` exits 0 && bash -c ".amase/test-gate.sh" exits 0
