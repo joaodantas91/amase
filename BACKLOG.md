@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-01: Rename LiteLLM config and make fleet.py load it via urllib**
-  - **Goal:** Rename `config/litellm-config.yaml` to `config/fleet.yaml` and update `scripts/fleet.py` to read the new file directly with `urllib.request` (no `localhost:4000` proxy).
-  - **Files:** `config/litellm-config.yaml`, `config/fleet.yaml`, `scripts/fleet.py`
-  - **Criteria:**  
-
 - [ ] **TASK-02: Delete obsolete start‑proxy script**
   - **Goal:** Remove the unused `scripts/start-proxy.sh` file from the repository.
   - **Files:** `scripts/start-proxy.sh`
