@@ -574,7 +574,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Files:** `scripts/init-project.sh`
   - **Criteria:** `bash -n scripts/init-project.sh` exits 0 && bash -c ".amase/test-gate.sh" exits 0
 
-- [ ] **TASK-112: Integrate Backlog Archival Step into Task Settlement**
+- [x] **TASK-112: Integrate Backlog Archival Step into Task Settlement**
   - **Goal:** Trigger `scripts/archive_backlog.py` inside `scripts/settle-task.sh` upon task completion to keep active backlog size minimal.
   - **Files:** `scripts/settle-task.sh`
   - **Criteria:** bash -n scripts/settle-task.sh && grep -q "archive_backlog.py" scripts/settle-task.sh && .amase/test-gate.sh
