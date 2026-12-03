@@ -29,22 +29,40 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     *)
-      usage
+      if [[ -z "$TASK_ID" ]]; then
+        TASK_ID="$1"
+        shift
+      else
+        usage
+      fi
       ;;
   esac
 done
+
+if [[ -z "$TARGET_REPO" ]] && [[ -n "$TASK_ID" ]]; then
+  # Default: find the parent git repo from the worktree path
+  if git -C "$(pwd)" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    TARGET_REPO="$(git -C "$(pwd)" rev-parse --show-toplevel)"
+  else
+    TARGET_REPO="$(pwd)"
+  fi
+fi
 
 if [[ -z "$TARGET_REPO" || -z "$TASK_ID" ]]; then
   usage
 fi
 
-if [[ ! -d "$TARGET_REPO/.git" ]]; then
+if ! git -C "$TARGET_REPO" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo "[-] Error: $TARGET_REPO is not a git repository."
   exit 1
 fi
 
 BRANCH_NAME="feature/$TASK_ID"
-WORKTREE_PATH="$TARGET_REPO/.worktrees/$TASK_ID"
+  if git -C "$TARGET_REPO" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    WORKTREE_PATH="$(git -C "$TARGET_REPO" rev-parse --show-toplevel)/.worktrees/$TASK_ID"
+  else
+    WORKTREE_PATH="$TARGET_REPO/.worktrees/$TASK_ID"
+  fi
 BACKLOG_FILE="$TARGET_REPO/BACKLOG.md"
 AUDIT_FILE="$TARGET_REPO/AUDIT.md"
 PTYXIS_BIN='/usr/bin/ptyxis'
