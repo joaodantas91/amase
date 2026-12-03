@@ -82,15 +82,15 @@ def check_systemd_inhibit():
 
 
 def check_litellm(url=None):
-    target_url = url or os.getenv("LITELLM_URL", "http://localhost:4000/health")
+    target_url = url or os.getenv("LITELLM_URL", "http://localhost/health")
     try:
         req = urllib.request.Request(target_url, headers={"Authorization": "Bearer sk-amase-master-key"})
         with urllib.request.urlopen(req, timeout=2) as resp:
             if resp.status == 200:
-                return "PASS", "LiteLLM fallback proxy active on http://localhost:4000"
+                return "PASS", "LiteLLM fallback proxy active on http://localhost"
     except Exception:
         pass
-    return "WARN", "LiteLLM proxy offline on :4000. Ensure free fleet models are configured if fallback is needed."
+    return "WARN", "LiteLLM proxy offline. Ensure free fleet models are configured if fallback is needed."
 
 
 def check_terminal_tab():
@@ -211,7 +211,7 @@ def get_health_checks(target_dir, heal=False, orchestrator_dir=None):
         ("Python Runtime", check_python()),
         ("OpenCode CLI Tool", check_opencode()),
         ("OpenCode SQLite Safety", check_opencode_db()),
-        ("LiteLLM Proxy (:4000)", check_litellm()),
+        ("LiteLLM Proxy", check_litellm()),
         ("Terminal Multiplexer", check_terminal_tab()),
         ("Model Fleet API Keys", check_api_keys(orchestrator_dir)),
         ("GitHub Models Connector", check_github_models()),

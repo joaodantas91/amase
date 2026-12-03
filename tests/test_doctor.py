@@ -302,7 +302,7 @@ class TestDoctorEnvironmentChecks(unittest.TestCase):
             "Python Runtime",
             "OpenCode CLI Tool",
             "OpenCode SQLite Safety",
-            "LiteLLM Proxy (:4000)",
+            "LiteLLM Proxy",
             "Terminal Multiplexer",
             "Model Fleet API Keys",
             "GitHub Models Connector",
