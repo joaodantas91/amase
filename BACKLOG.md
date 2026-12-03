@@ -7,9 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-120: Wire environment‑based URLs into fleet script**
-  - **Goal:** Modify `scripts/fleet.py` to read `KILO_API_URL`, `MISTRAL_API_URL`, `OPENCODE_ZEN_API_URL`, and `LLM7_API_URL` from `os.environ` and use them when constructing API requests.
-
 - [ ] **TASK-121: Add new API key placeholders to .env.example**
   - **Goal:** Insert `OPEN_ROUTER_API_KEY`, `KILO_API_KEY`, `MISTRAL_API_KEY`, `OPENCODE_ZEN_API_KEY`, and `LLM7_API_KEY` entries with empty values into the root `.env.example` file.
   - **Files:** `.env.example`
