@@ -106,7 +106,7 @@ def check_terminal_tab():
 def check_api_keys(orchestrator_dir):
     env_file = os.path.join(orchestrator_dir, ".env")
     keys_found = []
-    keys_to_check = ["NVIDIA_API_KEY", "GROQ_API_KEY", "OPEN_ROUTER_API_KEY"]
+    keys_to_check = ["NVIDIA_API_KEY", "GROQ_API_KEY", "OPEN_ROUTER_API_KEY", "GEMINI_API_KEY", "OPEN_AI_API_KEY"]
     
     # Read from environment or .env
     for k in keys_to_check:
