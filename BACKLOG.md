@@ -6,8 +6,3 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 ---
 
 ## Active Queue
-
-- [ ] **TASK-01: Update sentinel.py to emit audit table to AUDIT.md and route TASK-SEC-* items to BACKLOG.md**
-  - **Goal:** Modify (or create) `scripts/sentinel.py` so that it writes only the audit table section to `AUDIT.md` and appends any lines matching the pattern `TASK-SEC-*` to `BACKLOG.md`.
-  - **Files:** `scripts/sentinel.py`
-  - **Criteria:** Run the command  
