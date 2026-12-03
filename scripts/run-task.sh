@@ -61,11 +61,18 @@ if ! touch "$TARGET_REPO/.amase_write_test" 2>/dev/null; then
 fi
 rm -f "$TARGET_REPO/.amase_write_test"
 
-# 1. Ensure .worktrees is ignored in the target repo
+# 1. Ensure .worktrees and AMASE runtime artifacts are ignored in the target repo
 if ! grep -q "^\.worktrees" "$TARGET_REPO/.gitignore" 2>/dev/null; then
   echo -e "\n.worktrees/" >> "$TARGET_REPO/.gitignore"
   echo "[+] Added .worktrees/ to $TARGET_REPO/.gitignore"
 fi
+for pattern in ".amase-*" ".amase_*"; do
+  if ! grep -qFx "$pattern" "$TARGET_REPO/.gitignore" 2>/dev/null; then
+    [[ -s "$TARGET_REPO/.gitignore" && -n "$(tail -c1 "$TARGET_REPO/.gitignore" 2>/dev/null)" ]] && echo "" >> "$TARGET_REPO/.gitignore"
+    echo "$pattern" >> "$TARGET_REPO/.gitignore"
+    echo "[+] Added $pattern to $TARGET_REPO/.gitignore"
+  fi
+done
 
 # 2. Cleanup existing worktree if stale
 if [ -d "$WORKTREE_PATH" ]; then
@@ -86,6 +93,13 @@ echo "[+] Creating Git worktree on branch $BRANCH_NAME..."
 git -C "$TARGET_REPO" branch -D "$BRANCH_NAME" 2>/dev/null || true
 mkdir -p "$(dirname "$WORKTREE_PATH")"
 git -C "$TARGET_REPO" worktree add -b "$BRANCH_NAME" "$WORKTREE_PATH"
+
+for pattern in ".amase-*" ".amase_*"; do
+  if ! grep -qFx "$pattern" "$WORKTREE_PATH/.gitignore" 2>/dev/null; then
+    [[ -s "$WORKTREE_PATH/.gitignore" && -n "$(tail -c1 "$WORKTREE_PATH/.gitignore" 2>/dev/null)" ]] && echo "" >> "$WORKTREE_PATH/.gitignore"
+    echo "$pattern" >> "$WORKTREE_PATH/.gitignore"
+  fi
+done
 
 # 3b. Safe Environment Inheritance (.env replication with strict .gitignore exclusion)
 if [[ -f "$TARGET_REPO/.env" ]]; then

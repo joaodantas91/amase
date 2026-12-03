@@ -338,7 +338,7 @@ for MODEL in "${MODELS[@]}"; do
       echo "=========================================================="
       echo " [+] Worker changes passed test gate cleanly!"
       echo " [+] Auto-committing on behalf of $MODEL..."
-      git add -A
+      git add -A -- . ':!.amase-*' ':!.amase_*' ':!.amase/telemetry.jsonl'
       git commit -m "feat($(basename "$WORKTREE")): completed by $MODEL"
       echo " [✓] Commit: $(git log -1 --oneline)"
       echo " [✓] Files changed:"

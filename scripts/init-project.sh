@@ -279,3 +279,13 @@ else
   echo "[+] Detected project type: $PROJECT_TYPE"
   echo "[+] Governance ready: AGENTS.md, .amase/config.json, .amase/scope.md, .amase/discovery.md, .amase/test-gate.sh"
 fi
+
+# 6. Ensure AMASE runtime artifacts are gitignored
+GITIGNORE_FILE="$TARGET_DIR/.gitignore"
+touch "$GITIGNORE_FILE"
+for pattern in ".amase-*" ".amase_*"; do
+  if ! grep -qFx "$pattern" "$GITIGNORE_FILE" 2>/dev/null; then
+    [[ -s "$GITIGNORE_FILE" && -n "$(tail -c1 "$GITIGNORE_FILE" 2>/dev/null)" ]] && echo "" >> "$GITIGNORE_FILE"
+    echo "$pattern" >> "$GITIGNORE_FILE"
+  fi
+done
