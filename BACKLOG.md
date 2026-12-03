@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-117: Prioritize gemini-4-hydrogen-medium in Builder Pro Dispatch & Deduplicate Post-Settle Sentinel**
-  - **Goal:** Promote `agy/gemini-4-hydrogen-medium` as primary model before `gemini-3.8-flash` in `FLEET_MODELS` Pro tier dispatch, and remove duplicate post-settle sentinel execution from the `amase` orchestrator loop.
-  - **Files:** `scripts/dispatch-worker.sh`, `amase`
-  - **Criteria:** grep -q 'agy/gemini-4-hydrogen-medium' scripts/dispatch-worker.sh && ! grep -q 'sentinel.py' amase && bash -n scripts/dispatch-worker.sh && bash -n amase && .amase/test-gate.sh
-
 - [ ] **TASK-118: Parse agy JSON Token Usage in Fleet and Settlement Scripts**
   - **Goal:** Extract and record input and output token usage directly from agy output in `scripts/fleet.py` and `scripts/settle-task.sh` instead of falling back to stale OpenCode SQLite rows when agy ran.
   - **Files:** `scripts/fleet.py`, `scripts/settle-task.sh`, `tests/test_fleet.py`

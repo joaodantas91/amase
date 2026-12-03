@@ -584,3 +584,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update `README.md` to document `amase run`, `amase research`, CLI flags (`--headless`, `--pro`, `--once`, `--set-tier`), Project Manager and Researcher personas, updated config schema, and new scripts (fixing `/home/joao/dev/orchestrator` -> `/home/joao/dev/amase` and `$0` fleet wording), and add README CLI command/flag sync assertions in `tests/test_cli_wiring.py`.
   - **Files:** `README.md`, `tests/test_cli_wiring.py`
   - **Criteria:** grep -q "amase run" README.md && grep -q "amase research" README.md && grep -q -- "--headless" README.md && grep -q -- "--set-tier" README.md && grep -q "Project Manager" README.md && grep -q "Researcher" README.md && python3 -m unittest tests/test_cli_wiring.py && .amase/test-gate.sh
+
+- [x] **TASK-117: Prioritize gemini-4-hydrogen-medium in Builder Pro Dispatch & Deduplicate Post-Settle Sentinel**
+  - **Goal:** Promote `agy/gemini-4-hydrogen-medium` as primary model before `gemini-3.8-flash` in `FLEET_MODELS` Pro tier dispatch, and remove duplicate post-settle sentinel execution from the `amase` orchestrator loop.
+  - **Files:** `scripts/dispatch-worker.sh`, `amase`
+  - **Criteria:** grep -q 'agy/gemini-4-hydrogen-medium' scripts/dispatch-worker.sh && ! grep -q 'sentinel.py' amase && bash -n scripts/dispatch-worker.sh && bash -n amase && .amase/test-gate.sh
