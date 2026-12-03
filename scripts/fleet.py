@@ -29,6 +29,125 @@ def get_last_usage():
     return dict(LAST_USAGE)
 
 
+def _extract_usage_tokens(usage_obj) -> tuple[int, int]:
+    """Extract (input_tokens, output_tokens) from a usage dictionary."""
+    if not isinstance(usage_obj, dict):
+        return 0, 0
+    try:
+        tin = int(usage_obj.get("input_tokens") or usage_obj.get("prompt_tokens") or 0)
+    except (TypeError, ValueError):
+        tin = 0
+    try:
+        tout = int(usage_obj.get("output_tokens") or usage_obj.get("completion_tokens") or 0)
+    except (TypeError, ValueError):
+        tout = 0
+    return max(0, tin), max(0, tout)
+
+
+def _extract_agy_text(obj) -> str:
+    """Extract primary response text from an agy JSON event or result object."""
+    if not isinstance(obj, dict):
+        return ""
+    for key in ("result", "response", "text", "content", "message"):
+        val = obj.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+        if isinstance(val, dict):
+            nested = _extract_agy_text(val)
+            if nested:
+                return nested
+        if isinstance(val, list):
+            parts = []
+            for item in val:
+                if isinstance(item, dict) and isinstance(item.get("text"), str):
+                    parts.append(item["text"])
+                elif isinstance(item, str):
+                    parts.append(item)
+            joined = " ".join(parts).strip()
+            if joined:
+                return joined
+    for nested_key in ("agent_response", "step_update"):
+        nested = obj.get(nested_key)
+        if isinstance(nested, dict):
+            text = _extract_agy_text(nested)
+            if text:
+                return text
+    return ""
+
+
+def parse_agy_json_output(raw_output: str) -> tuple[str, int, int]:
+    """
+    Parse agy `--output-format json` or `stream-json` NDJSON output.
+    Returns (response_text, tokens_in, tokens_out). Falls back to plain text
+    with (0, 0) when raw_output is not JSON.
+    """
+    stripped = (raw_output or "").strip()
+    if not stripped:
+        return "", 0, 0
+
+    try:
+        data = json.loads(stripped)
+    except json.JSONDecodeError:
+        data = None
+
+    if isinstance(data, dict):
+        usage = data.get("usage")
+        if not isinstance(usage, dict):
+            for nested_key in ("result", "step_update"):
+                nested = data.get(nested_key)
+                if isinstance(nested, dict) and isinstance(nested.get("usage"), dict):
+                    usage = nested["usage"]
+                    break
+        tin, tout = _extract_usage_tokens(usage)
+        return _extract_agy_text(data), tin, tout
+
+    parsed_any = False
+    step_in = 0
+    step_out = 0
+    result_in = 0
+    result_out = 0
+    last_text = ""
+
+    for line in stripped.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        parsed_any = True
+        event = str(obj.get("event") or obj.get("type") or "").strip().lower()
+
+        if event in ("result", "done", "complete", "finish"):
+            inner = obj.get(event) if isinstance(obj.get(event), dict) else obj
+            u = inner.get("usage") if isinstance(inner.get("usage"), dict) else obj.get("usage")
+            rin, rout = _extract_usage_tokens(u)
+            if rin > 0 or rout > 0:
+                result_in, result_out = rin, rout
+            text = _extract_agy_text(inner) or _extract_agy_text(obj)
+            if text:
+                last_text = text
+        else:
+            su = obj.get("step_update") if isinstance(obj.get("step_update"), dict) else obj
+            u = su.get("usage") if isinstance(su.get("usage"), dict) else obj.get("usage")
+            sin, sout = _extract_usage_tokens(u)
+            step_in += sin
+            step_out += sout
+            text = _extract_agy_text(su) or _extract_agy_text(obj)
+            if text:
+                last_text = text
+
+    if parsed_any:
+        if result_in > 0 or result_out > 0:
+            return last_text, result_in, result_out
+        return last_text, step_in, step_out
+
+    return stripped, 0, 0
+
+
 FREE_MODELS = [
     "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
@@ -229,12 +348,27 @@ def query_fleet(prompt: str, system_prompt: str = "", model_hint: str = None, ti
             combined_prompt = f"{system_prompt}\n\n{prompt}" if system_prompt else prompt
             try:
                 res = subprocess.run(
-                    [agy_bin, "-p", combined_prompt, "--model", pro_model, "--mode", "plan", "--disable-slash-commands"],
+                    [
+                        agy_bin,
+                        "-p",
+                        combined_prompt,
+                        "--model",
+                        pro_model,
+                        "--mode",
+                        "plan",
+                        "--disable-slash-commands",
+                        "--output-format",
+                        "json",
+                    ],
                     capture_output=True, text=True, timeout=min(timeout, 45)
                 )
                 if res.returncode == 0 and res.stdout.strip():
-                    LAST_USAGE["model"] = f"agy/{pro_model}"
-                    return res.stdout.strip()
+                    text, tokens_in, tokens_out = parse_agy_json_output(res.stdout)
+                    if text:
+                        LAST_USAGE["tokens_in"] = tokens_in
+                        LAST_USAGE["tokens_out"] = tokens_out
+                        LAST_USAGE["model"] = f"agy/{pro_model}"
+                        return text
             except Exception as e:
                 sys.stderr.write(f"[-] Agy Pro query failed: {e}\n")
 

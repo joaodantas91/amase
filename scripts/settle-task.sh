@@ -325,10 +325,27 @@ else
   echo "[-] Warning: BACKLOG.md not found at $BACKLOG_FILE"
 fi
 
-# Extract token metrics (OpenCode SQLite database + heuristic fallback) before pruning
+# Extract token metrics (agy JSON log first, then OpenCode SQLite + heuristic fallback) before pruning
 TOKENS_IN=0
 TOKENS_OUT=0
-if [[ -f "$ORCHESTRATOR_DIR/scripts/extract_tokens.py" ]]; then
+WORKER_LOG="$WORKTREE_PATH/.amase-worker.log"
+if [[ -f "$WORKER_LOG" && -f "$ORCHESTRATOR_DIR/scripts/fleet.py" ]]; then
+  TOKEN_PAIR=$(python3 - "$ORCHESTRATOR_DIR/scripts" "$WORKER_LOG" <<'PY' 2>/dev/null || echo "0 0"
+import sys
+sys.path.insert(0, sys.argv[1])
+from fleet import parse_agy_json_output
+with open(sys.argv[2], "r", encoding="utf-8", errors="replace") as f:
+    _, tin, tout = parse_agy_json_output(f.read())
+print(f"{tin} {tout}")
+PY
+  )
+  TOKENS_IN="${TOKEN_PAIR%% *}"
+  TOKENS_OUT="${TOKEN_PAIR##* }"
+fi
+[[ ! "$TOKENS_IN" =~ ^[0-9]+$ ]] && TOKENS_IN=0
+[[ ! "$TOKENS_OUT" =~ ^[0-9]+$ ]] && TOKENS_OUT=0
+
+if [[ "$META_MODEL" != agy/* ]] && [[ "$TOKENS_IN" -eq 0 && "$TOKENS_OUT" -eq 0 ]] && [[ -f "$ORCHESTRATOR_DIR/scripts/extract_tokens.py" ]]; then
   TOKEN_PAIR=$(python3 "$ORCHESTRATOR_DIR/scripts/extract_tokens.py" \
     --repo "$TARGET_REPO" \
     --task "$TASK_ID" \
