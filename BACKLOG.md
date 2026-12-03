@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-121: Add new API key placeholders to .env.example**
-  - **Goal:** Insert `OPEN_ROUTER_API_KEY`, `KILO_API_KEY`, `MISTRAL_API_KEY`, `OPENCODE_ZEN_API_KEY`, and `LLM7_API_KEY` entries with empty values into the root `.env.example` file.
-  - **Files:** `.env.example`
-  - **Criteria:** `grep -q '^OPEN_ROUTER_API_KEY=' .env.example && grep -q '^KILO_API_KEY=' .env.example && grep -q '^MISTRAL_API_KEY=' .env.example && grep -q '^OPENCODE_ZEN_API_KEY=' .env.example && grep -q '^LLM7_API_KEY=' .env.example && .amase/test-gate.sh`
-
 - [ ] **TASK-122: Extend scripts/doctor.py to verify new API keys**
   - **Goal:** Update `scripts/doctor.py` to read the five new environment variables and emit a warning if any are unset, keeping the script lightweight and using only the Python standard library.
   - **Files:** `scripts/doctor.py`

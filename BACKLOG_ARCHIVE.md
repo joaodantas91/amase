@@ -607,3 +607,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Replace the loose substring check for “.env” with the exact regex `(^|/)\.env$` so that only a true `.env` file is rejected and `.env.example` is allowed.
   - **Files:** scripts/settle-task.sh
   - **Criteria:** `grep -qE '(^|/)\.env\$' scripts/settle-task.sh && bash -
+
+- [x] **TASK-121: Add new API key placeholders to .env.example**
+  - **Goal:** Insert `OPEN_ROUTER_API_KEY`, `KILO_API_KEY`, `MISTRAL_API_KEY`, `OPENCODE_ZEN_API_KEY`, and `LLM7_API_KEY` entries with empty values into the root `.env.example` file.
+  - **Files:** `.env.example`
+  - **Criteria:** `grep -q '^OPEN_ROUTER_API_KEY=' .env.example && grep -q '^KILO_API_KEY=' .env.example && grep -q '^MISTRAL_API_KEY=' .env.example && grep -q '^OPENCODE_ZEN_API_KEY=' .env.example && grep -q '^LLM7_API_KEY=' .env.example && .amase/test-gate.sh`
