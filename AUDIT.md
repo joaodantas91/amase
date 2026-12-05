@@ -1,2 +1,3 @@
-- [INFO] `amase:192-205`: `sentinel`, `review`, and `scout` subcommands dispatch via `exec "$SCRIPT_DIR/scripts/<persona>.py" "$@"` with proper quoting and no shell evaluation (`Priority`: `P3`, `Confidence`: `HIGH`).
-- [INFO] `README.md:130-161` & `tests/test_cli_wiring.py:258-303`: Documentation and CLI wiring test expectations updated for the new subcommands; `test_amase_sentinel_routes_to_sentin` is truncated in the provided diff (`Priority`: `P3`, `Confidence`: `HIGH`).
+- [INFO] `scripts/release.py:86-92`: `_run_git` invokes `subprocess.run(["git", *args], cwd=str(repo_dir), ...)` using list-form arguments without `shell=True`, preventing shell command injection (`Priority`: `P3`, `Confidence`: `HIGH`).
+- [INFO] `scripts/release.py:55-83`: `parse_semver`, `bump_semver`, and `read_version` enforce strict `^\d+\.\d+\.\d+$` validation and raise `ValueError` on malformed version strings or unsupported bump types (`Priority`: `P3`, `Confidence`: `HIGH`).
+- [INFO] `scripts/release.py:93-490`: Remainder of the file is truncated in the provided diff and could not be audited (`Priority`: `P3`, `Confidence`: `LOW`).
