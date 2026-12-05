@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(TASK-138): optimize generate-agent prefix cache, DSL boundaries, and local retrospectives
 - feat(TASK-139): gate ui-ux-pro-max skill and deduplicate worktree skills
 - feat(TASK-142): compact pm status and TOON/TSV prompt lists
+- feat(TASK-143): compact scout commits and gaps with TOON lists
 
 ### Changed
 - chore(TASK-140): sync amase-invariants and trim skill boilerplate
