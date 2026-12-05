@@ -2,12 +2,17 @@
 
 | Severity | Description |
 |----------|-------------|
-| **[MEDIUM]** | **Missing validation for `--remove` TASK_ID argument** – The new `--remove` flag accepts any string as `TASK_ID` and forwards it directly to `scripts/pm.py` via `python3 "$SCRIPT_DIR/scripts/pm.py" "${PM_ARGS[@]}"`. If `pm.py` later interpolates this value into a shell command, SQL query, or template without proper sanitisation, an attacker could achieve command/SQL/template injection. Add format validation (e.g., enforce numeric IDs or a strict regex) before appending to `PM_ARGS`. |
-| **[LOW]** | **Potential path‑traversal via `--repo` remains unchecked** – The script still forwards the user‑supplied repository path (`--repo "$TARGET_DIR"`) to downstream Python helpers without canonicalising or verifying that it resides under an allowed root. If any downstream code reads/writes files based on this path, a crafted value like `../../../../etc/passwd` could escape the intended directory. Consider using `realpath` and comparing against a whitelist root before passing the argument. |
-| **[LOW]** | **Lack of error handling for the `pm.py` invocation** – The script invokes `python3 "$SCRIPT_DIR/scripts/pm.py"` and exits immediately on success. If `pm.py` exits with a non‑zero status, the user receives no diagnostic output. Capture `$?` and emit a friendly error message before exiting. |
-| **[INFO]** | **No hard‑coded secrets, tokens, or credential exposure** – The diff does not introduce any secret literals or credential handling. |
-| **[INFO]** | **No duplicate helper utilities detected** – The added `--remove` handling is a thin wrapper around existing `pm.py` functionality; no new utility functions are reinvented. |
-| **[INFO]** | **Test coverage gap** – `tests/test_cli_wiring.py` is expanded but the new `--remove` path is not exercised. Adding unit tests that (1) pass a valid task ID, (2) pass a
--remove` path is not exercised. Adding unit tests that (1) pass a valid task ID, (2) pass a |
+| **[MEDIUM]** | **Unvalidated `--remove` task‑ID argument** – The CLI (outside this diff) still forwards the raw `TASK_ID` supplied to `scripts/pm.py` without any format check. If downstream code interpolates this value into a shell command, SQL query, or template, an attacker could achieve command/SQL/template injection. Add strict validation (e.g., numeric ID or whitelist regex) before using the argument. |
+| **[LOW]** | **Potential command injection via `Criteria` field** – `validate_task_block` only checks for truncated strings (`...`, `…`, `\`, `&&`, `||`, `|`). It does **not** reject or escape other dangerous shell metacharacters (e.g., `;`, `` ` ``, `$()`, `>`, `<`). If the generated “Criteria” is later executed by a subprocess, an attacker could inject arbitrary commands. Extend validation to either whitelist safe patterns or safely pass the criteria to a subprocess (e.g., via `subprocess.run(..., shell=False)`). |
+| **[LOW]** | **Path‑traversal risk in `Files` entries** – The new file‑count guard limits the number of files but does **not** verify that each file path is confined to the allowed repository root. A malicious user could specify `../../../../etc/passwd` and cause downstream file‑system operations to escape the project sandbox. Add canonicalisation (`realpath`) and root‑prefix checks for every file listed. |
+| **[INFO]** | **No hard‑coded secrets, tokens, or credential exposure** – The diff does not introduce any literal secrets. |
+| **[INFO]** | **No duplicate helper utilities detected** – The added validation logic is new and does not duplicate existing helpers in shared modules. |
+| **[INFO]** | **Test coverage gap** – Existing unit tests do not cover the new `Files`‑count validation nor the tightened prompt wording. Add tests for (1) rejecting >2 files, (2) rejecting unsafe `Criteria` strings, and (3) proper handling of malformed `--remove` IDs. |
+
+**Remediation Summary**
+
+1. **CLI argument validation** – Implement a whitelist regex (e.g., `^TASK-\d{2}$`) for the `--remove` flag before passing to `pm.py`.  
+2. **Secure Criteria handling** – Either (a) enforce a strict whitelist of allowed characters/patterns, or (b) execute criteria via a non‑shell subprocess with arguments
+ed characters/patterns, or (b) execute criteria via a non‑shell subprocess with arguments |
 ```
 ---
