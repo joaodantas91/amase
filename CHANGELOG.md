@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(TASK-138): optimize generate-agent prefix cache, DSL boundaries, and local retrospectives
 - feat(TASK-139): gate ui-ux-pro-max skill and deduplicate worktree skills
 
+### Changed
+- chore(TASK-140): sync amase-invariants and trim skill boilerplate
+
 ## [3.4.1] - 2026-12-05
 ### Changed
 - chore(TASK-135): ignore and untrack .amase/failures artifacts
