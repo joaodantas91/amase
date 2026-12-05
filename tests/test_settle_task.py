@@ -29,22 +29,27 @@ class TestSettleTaskInvocation(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
 
     def test_task_id_only(self):
-        res = subprocess.run(
-            ["bash", SETTLE_TASK, "--task", "TASK-02"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertNotEqual(res.returncode, 0)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res = subprocess.run(
+                ["bash", SETTLE_TASK, "--task", "TASK-02"],
+                cwd=tmpdir,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertFalse(os.path.exists(os.path.join(tmpdir, ".amase", "failures")))
 
     def test_with_repo_flag(self):
-        res = subprocess.run(
-            ["bash", SETTLE_TASK, "--repo", "/tmp", "--task", "TASK-02"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertNotEqual(res.returncode, 0)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res = subprocess.run(
+                ["bash", SETTLE_TASK, "--repo", tmpdir, "--task", "TASK-02"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertFalse(os.path.exists(os.path.join(tmpdir, ".amase", "failures")))
 
 
 class TestSettleTaskShebang(unittest.TestCase):

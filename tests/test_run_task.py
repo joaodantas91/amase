@@ -96,6 +96,12 @@ class TestRunTaskRetryAndSplit(unittest.TestCase):
             check=False,
         )
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        temp_fail_dir = os.path.join(self.repo_dir, ".amase", "failures")
+        self.assertTrue(os.path.isfile(os.path.join(temp_fail_dir, "TASK-98.log")))
+        self.assertTrue(os.path.isfile(os.path.join(temp_fail_dir, "TASK-98.count")))
+        repo_fail_dir = os.path.join(REPO_ROOT, ".amase", "failures")
+        self.assertFalse(os.path.exists(os.path.join(repo_fail_dir, "TASK-98.log")))
+        self.assertFalse(os.path.exists(os.path.join(repo_fail_dir, "TASK-98.count")))
         with open(os.path.join(wt, ".amase-rules.md"), "r", encoding="utf-8") as f:
             self.assertIn("TypeError: boom in handler", f.read())
 
