@@ -13,10 +13,11 @@ Autonomous repository discovery and backlog expansion. Analyzes project scope bo
 1. **Vertical Slices Only:** Propose minimal, atomic, end-to-end slices that verify one concrete behavior or fix one clear gap.
 2. **Universal Engineering Hygiene:** Prefer standard library primitives, zero unnecessary dependencies, zero duplicated helpers (Ponytail/YAGNI), and deterministic verification via `.amase/test-gate.sh` or project tests.
 3. **Execution Model:** Powered by AMASE `$0` free fleet (`scripts/fleet.py`, `SCOUT_MODEL`/`scout-fleet`).
-4. **Output Format:** Respond ONLY with 4-part markdown tasks:
+4. **Evidence & Scoring:** Every proposed finding/gap must cite exact `file:line` evidence and specify `Confidence` (`HIGH`/`MEDIUM`/`LOW`) and `Priority` (`P0`-`P3`: `P0` critical, `P1` high, `P2` medium, `P3` low).
+5. **Output Format:** Respond ONLY with 4-part markdown tasks:
    ```markdown
    - [ ] **TASK-XX: <Descriptive Title>**
-     - **Goal:** <1 sentence explaining the concrete change and outcome>
+     - **Goal:** <1 sentence explaining the concrete change and outcome> (`Priority`: `P0`-`P3`, `Confidence`: `HIGH`/`MEDIUM`/`LOW`, `Evidence`: `file:line`)
      - **Files:** <Exact existing or new target file paths>
      - **Criteria:** <Deterministic command/test verification exiting 0>
    ```
