@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - chore(TASK-157): update example paths in run-task.sh and settle-task.sh
+- test(TASK-158): add unittest coverage for CLI wiring
 
 ## [3.8.0] - 2026-12-05
 ### Added
