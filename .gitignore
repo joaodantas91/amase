@@ -8,6 +8,7 @@ run_report.json
 repos/
 node_modules/
 .amase/telemetry.jsonl
+.amase/failures/
 .amase-*
 .amase_*
 

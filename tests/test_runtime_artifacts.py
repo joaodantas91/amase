@@ -12,10 +12,11 @@ class TestRuntimeArtifacts(unittest.TestCase):
             lines = [line.strip() for line in f.readlines()]
         self.assertIn(".amase-*", lines)
         self.assertIn(".amase_*", lines)
+        self.assertIn(".amase/failures/", lines)
 
     def test_no_tracked_amase_runtime_files(self):
         result = subprocess.run(
-            ["git", "-C", REPO_ROOT, "ls-files", ".amase-*", ".amase_*"],
+            ["git", "-C", REPO_ROOT, "ls-files", ".amase-*", ".amase_*", ".amase/failures/"],
             capture_output=True,
             text=True,
             check=True,
@@ -34,6 +35,7 @@ class TestRuntimeArtifacts(unittest.TestCase):
                 lines = [line.strip() for line in f.readlines()]
             self.assertEqual(lines.count(".amase-*"), 1)
             self.assertEqual(lines.count(".amase_*"), 1)
+            self.assertEqual(lines.count(".amase/failures/"), 1)
             self.assertIn("node_modules/", lines)
 
     def test_dispatch_worker_auto_commit_skips_runtime_artifacts(self):

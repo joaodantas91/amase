@@ -283,7 +283,7 @@ fi
 # 6. Ensure AMASE runtime artifacts are gitignored
 GITIGNORE_FILE="$TARGET_DIR/.gitignore"
 touch "$GITIGNORE_FILE"
-for pattern in ".amase-*" ".amase_*"; do
+for pattern in ".amase-*" ".amase_*" ".amase/failures/"; do
   if ! grep -qFx "$pattern" "$GITIGNORE_FILE" 2>/dev/null; then
     [[ -s "$GITIGNORE_FILE" && -n "$(tail -c1 "$GITIGNORE_FILE" 2>/dev/null)" ]] && echo "" >> "$GITIGNORE_FILE"
     echo "$pattern" >> "$GITIGNORE_FILE"
