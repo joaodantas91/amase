@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-10: Update scripts/doctor.py to check new provider API keys and remove check_litellm**
-  - **Goal:** Update `scripts/doctor.py` to check `KILO_API_KEY`, `MISTRAL_API_KEY`, and `OPENCODE_ZEN_API_KEY` environment variables and remove `check_litellm`.
-  - **Files:** `scripts/doctor.py`
-  - **Criteria:** `python3 -m py_compile scripts/doctor.py && .amase/test-gate.sh` exits with code 0.
-
 - [ ] **TASK-11: Add --split CLI mode for decomposing failed backlog items**
   - **Goal:** Implement `--split` CLI mode in `scripts/pm.py` to decompose a failed backlog item into smaller atomic sub-tasks, covered by unit tests in `tests/test_pm.py`.
   - **Files:** `scripts/pm.py`, `tests/test_pm.py`
