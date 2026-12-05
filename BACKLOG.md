@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-01: Build SemVer release helper and tests**
-  - **Goal:** Create `scripts/release.py` using Python standard library to support `record-unreleased`, `auto`/`patch`/`minor`/`major` SemVer bumps, `VERSION` and `CHANGELOG.md` updates, git tagging, and `--dry-run`, with unit tests in `tests/test_release.py`.
-  - **Files:** `scripts/release.py`, `tests/test_release.py`
-  - **Criteria:** `python3 -m unittest tests/test_release.py` exits 0
-
 - [ ] **TASK-02: Add CHANGELOG baseline and reviewer breaking rule**
   - **Goal:** Create `CHANGELOG.md` with `[Unreleased]` v3.0.0 notes covering LiteLLM removal and new commands, and add a `BREAKING` change check to `personas/reviewer.md` while keeping the file under 3KB.
   - **Files:** `CHANGELOG.md`, `personas/reviewer.md`
