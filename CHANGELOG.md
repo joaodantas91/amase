@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Exposed `amase sentinel`, `amase review`, and `amase scout` CLI subcommands.
 - Added standalone SemVer release helper (`scripts/release.py`).
+- feat(TASK-04): wire amase release subcommand and auto-release loop hook
 
 ## [2.2.0] - 2026-12-04
 
