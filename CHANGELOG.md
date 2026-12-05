@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Added
 - feat(TASK-138): optimize generate-agent prefix cache, DSL boundaries, and local retrospectives
+- feat(TASK-139): gate ui-ux-pro-max skill and deduplicate worktree skills
 
 ## [3.4.1] - 2026-12-05
 ### Changed
