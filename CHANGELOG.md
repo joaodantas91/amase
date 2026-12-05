@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Added
 - feat(TASK-01): enforce monotonic task IDs across archive and counter
+- feat(TASK-02): sync scout task numbering with monotonic counter
 
 ## [3.1.0] - 2026-12-04
 ### Added
