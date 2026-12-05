@@ -4,7 +4,7 @@ set -euo pipefail
 ORCHESTRATOR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
-  echo "Usage: $0 --repo <path-to-repo> --task <task-id> [--test-cmd <cmd>]"
+  echo "Usage: $0 --repo <path-to-repo> --task <task-id> [--test-cmd <cmd>] [--failure-output <text|file>] [--retry-count <n>] [--split-threshold <n>]"
   echo "Example: $0 --repo /home/joao/dev/kandidat --task fill-button-action --test-cmd 'bunx vitest run'"
   exit 1
 }
@@ -12,6 +12,9 @@ usage() {
 TARGET_REPO=""
 TASK_ID=""
 TEST_CMD=""
+FAILURE_OUTPUT_ARG=""
+RETRY_COUNT_ARG=""
+SPLIT_THRESHOLD="${AMASE_SPLIT_THRESHOLD:-2}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -25,6 +28,18 @@ while [[ $# -gt 0 ]]; do
       ;;
     --test-cmd)
       TEST_CMD="$2"
+      shift 2
+      ;;
+    --failure-output)
+      FAILURE_OUTPUT_ARG="$2"
+      shift 2
+      ;;
+    --retry-count)
+      RETRY_COUNT_ARG="$2"
+      shift 2
+      ;;
+    --split-threshold)
+      SPLIT_THRESHOLD="$2"
       shift 2
       ;;
     *)
@@ -74,10 +89,115 @@ for pattern in ".amase-*" ".amase_*"; do
   fi
 done
 
-# 2. Cleanup existing worktree if stale
+# 2. Capture previous failure output if stale worktree failed, then cleanup
+FAILURE_DIR="$TARGET_REPO/.amase/failures"
+FAILURE_LOG_FILE="$FAILURE_DIR/$TASK_ID.log"
+FAILURE_COUNT_FILE="$FAILURE_DIR/$TASK_ID.count"
+
 if [ -d "$WORKTREE_PATH" ]; then
+  if [[ -f "$WORKTREE_PATH/.amase-failed" || -f "$WORKTREE_PATH/.amase-worker.log" ]]; then
+    mkdir -p "$FAILURE_DIR"
+    if [[ -f "$WORKTREE_PATH/.amase-worker.log" ]]; then
+      tail -n 30 "$WORKTREE_PATH/.amase-worker.log" > "$FAILURE_LOG_FILE" 2>/dev/null || true
+    fi
+    if [[ -f "$WORKTREE_PATH/.amase-failed" ]]; then
+      PREV_CNT=$(cat "$FAILURE_COUNT_FILE" 2>/dev/null || echo 0)
+      [[ "$PREV_CNT" =~ ^[0-9]+$ ]] || PREV_CNT=0
+      echo $((PREV_CNT + 1)) > "$FAILURE_COUNT_FILE"
+    fi
+  fi
   echo "[!] Worktree $WORKTREE_PATH already exists. Pruning..."
   git -C "$TARGET_REPO" worktree remove --force "$WORKTREE_PATH" 2>/dev/null || rm -rf "$WORKTREE_PATH"
+fi
+
+# 2a. Resolve failure count and previous failure output; auto-split on repeated failure
+FAILURE_INFO=$(python3 - "$TARGET_REPO" "$TASK_ID" "$FAILURE_LOG_FILE" "$FAILURE_COUNT_FILE" "$FAILURE_OUTPUT_ARG" "$RETRY_COUNT_ARG" <<'PYEOF'
+import json, os, sys
+
+repo_dir, task_id, log_file, count_file, arg_fail, arg_retry = sys.argv[1:7]
+repo_abs = os.path.abspath(repo_dir)
+
+local_count = 0
+if os.path.isfile(count_file):
+    try:
+        local_count = int(open(count_file, "r", encoding="utf-8").read().strip() or "0")
+    except Exception:
+        local_count = 0
+
+arg_count = 0
+if arg_retry.isdigit():
+    arg_count = int(arg_retry)
+
+retro_count = 0
+retro_reason = ""
+retro_path = os.path.expanduser("~/.amase/retrospectives.jsonl")
+if os.path.isfile(retro_path):
+    try:
+        with open(retro_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except Exception:
+                    continue
+                if os.path.abspath(entry.get("project", "")) != repo_abs:
+                    continue
+                if entry.get("task_id") != task_id:
+                    continue
+                sig = entry.get("failure_signature", "")
+                if sig == "SUCCESS":
+                    retro_count = 0
+                    retro_reason = ""
+                else:
+                    retro_count += 1
+                    reason = entry.get("reason", "")
+                    retro_reason = f"{sig}: {reason}".strip(": ")
+    except Exception:
+        pass
+
+failure_count = max(local_count, arg_count, retro_count)
+
+failure_text = ""
+if arg_fail:
+    if os.path.isfile(arg_fail):
+        try:
+            with open(arg_fail, "r", encoding="utf-8", errors="replace") as f:
+                failure_text = "".join(f.readlines()[-30:]).strip()
+        except Exception:
+            failure_text = arg_fail
+    else:
+        failure_text = arg_fail.strip()
+elif os.path.isfile(log_file):
+    try:
+        with open(log_file, "r", encoding="utf-8", errors="replace") as f:
+            failure_text = "".join(f.readlines()[-30:]).strip()
+    except Exception:
+        pass
+
+if not failure_text and retro_reason:
+    failure_text = retro_reason
+
+if len(failure_text) > 1500:
+    failure_text = failure_text[-1500:]
+
+print(failure_count)
+print(failure_text)
+PYEOF
+)
+
+FAILURE_COUNT=$(echo "$FAILURE_INFO" | head -n 1)
+[[ "$FAILURE_COUNT" =~ ^[0-9]+$ ]] || FAILURE_COUNT=0
+PREV_FAILURE_OUTPUT=$(echo "$FAILURE_INFO" | tail -n +2)
+
+if [[ "$SPLIT_THRESHOLD" =~ ^[0-9]+$ ]] && [[ "$FAILURE_COUNT" -ge "$SPLIT_THRESHOLD" ]]; then
+  echo "[!] Task $TASK_ID has failed $FAILURE_COUNT time(s) (threshold: $SPLIT_THRESHOLD). Auto-splitting via scripts/pm.py --split..."
+  if [[ -f "$ORCHESTRATOR_DIR/scripts/pm.py" ]]; then
+    python3 "$ORCHESTRATOR_DIR/scripts/pm.py" --split "$TASK_ID" --repo "$TARGET_REPO" || {
+      echo "[!] Warning: scripts/pm.py --split exited non-zero; continuing task setup." >&2
+    }
+  fi
 fi
 
 # 2b. Auto-commit dirty governance state on main before worktree branching
@@ -137,6 +257,19 @@ else
       "$ORCHESTRATOR_DIR/prompts/design.md" \
       "$ORCHESTRATOR_DIR/prompts/ponytail.md" \
       "$ORCHESTRATOR_DIR/prompts/caveman.md" > "$WORKTREE_PATH/.amase-rules.md"
+fi
+
+if [[ -n "$PREV_FAILURE_OUTPUT" ]]; then
+  printf "%s\n" "$PREV_FAILURE_OUTPUT" > "$WORKTREE_PATH/.amase-retry-feedback.txt"
+  {
+    echo ""
+    echo "## PREVIOUS ATTEMPT FAILURE FEEDBACK (RETRY):"
+    echo "Resolve the following failure from the previous attempt and do not repeat it:"
+    echo '```'
+    printf "%s\n" "$PREV_FAILURE_OUTPUT"
+    echo '```'
+  } >> "$WORKTREE_PATH/.amase-rules.md"
+  echo "[+] Injected previous failure feedback into .amase-rules.md and .amase-retry-feedback.txt"
 fi
 
 # Link or copy skills so child agents can access them directly
