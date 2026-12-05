@@ -476,6 +476,25 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             with open(os.path.join(tmpdir_no_rel, "VERSION"), "r") as f:
                 self.assertEqual(f.read().strip(), "0.1.0")
 
+    def test_readme_documents_cli_flags_and_license(self):
+        readme_path = os.path.join(REPO_ROOT, "README.md")
+        with open(readme_path, "r") as f:
+            readme = f.read()
+
+        for token in (
+            "amase release",
+            "--no-release",
+            "--headless",
+            "--no-gui",
+            "--pro",
+            "--once",
+            "--no-inhibit",
+            "--help",
+            "--version",
+            "## License",
+        ):
+            self.assertIn(token, readme, f"README.md missing {token}")
+
 
 if __name__ == "__main__":
     unittest.main()
