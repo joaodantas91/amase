@@ -83,10 +83,27 @@ fi
 # If pro tier, prepend authenticated Pro models (agy Pro CLI models before free fallbacks)
 if [[ "$MODEL_TIER" == "pro" ]]; then
   if [[ -x "$AGY_BIN" ]]; then
+    PRO_MODELS=()
+    while IFS= read -r pm; do
+      [[ -n "$pm" ]] && PRO_MODELS+=("$pm")
+    done < <(PYTHONPATH="$ORCHESTRATOR_DIR/scripts" python3 -c "
+import fleet
+for m in fleet.get_models():
+    if m.startswith('agy/'):
+        print(m)
+    elif m.startswith('gemini-'):
+        print('agy/' + m)
+" 2>/dev/null || true)
+    if [[ "${#PRO_MODELS[@]}" -eq 0 ]]; then
+      PRO_MODELS=(
+        "agy/gemini-4-hydrogen-medium"
+        "agy/gemini-4-hydrogen-low"
+      )
+    else
+      PRO_MODELS+=("agy/gemini-4-hydrogen-low")
+    fi
     FLEET_MODELS=(
-      "agy/gemini-4-hydrogen-medium"
-      "agy/gemini-3.8-flash-medium"
-      "agy/gemini-3.8-flash-high"
+      "${PRO_MODELS[@]}"
       "${FLEET_MODELS[@]}"
     )
   else

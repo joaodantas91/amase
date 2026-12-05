@@ -684,6 +684,24 @@ def query_fleet_yaml(
     return ""
 
 
+DEFAULT_PRO_MODEL = "gemini-4-hydrogen-low"
+
+
+def _resolve_pro_model(model_hint: str = None) -> str:
+    """Resolve the Antigravity Pro model from hint, live get_models(), or default."""
+    if model_hint and model_hint.startswith("agy/"):
+        return model_hint[4:]
+    try:
+        for model in get_models():
+            if model.startswith("agy/"):
+                return model[4:]
+            if model.startswith("gemini-"):
+                return model
+    except Exception:
+        pass
+    return DEFAULT_PRO_MODEL
+
+
 def query_fleet(prompt: str, system_prompt: str = "", model_hint: str = None, title: str = "", timeout: int = 60) -> str:
     """
     Query the free model pool with automatic failover across direct YAML provider HTTP,
@@ -705,7 +723,7 @@ def query_fleet(prompt: str, system_prompt: str = "", model_hint: str = None, ti
     if use_pro:
         agy_bin = os.getenv("AGY_BIN", "/home/joao/.local/bin/agy")
         if os.path.exists(agy_bin) and os.access(agy_bin, os.X_OK):
-            pro_model = model_hint[4:] if (model_hint and model_hint.startswith("agy/")) else "gemini-3.8-flash-low"
+            pro_model = _resolve_pro_model(model_hint)
             combined_prompt = f"{system_prompt}\n\n{prompt}" if system_prompt else prompt
             try:
                 res = subprocess.run(

@@ -192,34 +192,38 @@ class TestStreamFilter(unittest.TestCase):
             self.assertEqual(hb_res.returncode, 0, hb_res.stderr)
             self.assertEqual(hb_res.stdout.strip(), "[done] ok (3.0s)")
 
-    def test_dispatch_worker_and_fleet_use_gemini_38_flash_tier(self):
+    def test_dispatch_worker_and_fleet_use_live_pro_model_and_hydrogen_fallback(self):
         dispatch_path = os.path.join(SCRIPTS_DIR, "dispatch-worker.sh")
         with open(dispatch_path, "r", encoding="utf-8") as f:
             dispatch_src = f.read()
 
+        self.assertNotIn("gemini-3.8-flash", dispatch_src)
+        self.assertIn("fleet.get_models()", dispatch_src)
         self.assertIn("agy/gemini-4-hydrogen-medium", dispatch_src)
-        self.assertIn("agy/gemini-3.8-flash-medium", dispatch_src)
-        self.assertIn("agy/gemini-3.8-flash-high", dispatch_src)
-        self.assertLess(
-            dispatch_src.index("agy/gemini-4-hydrogen-medium"),
-            dispatch_src.index("agy/gemini-3.8-flash-medium"),
-        )
-        self.assertLess(
-            dispatch_src.index("agy/gemini-3.8-flash-medium"),
-            dispatch_src.index("agy/gemini-3.8-flash-high"),
-        )
+        self.assertIn("agy/gemini-4-hydrogen-low", dispatch_src)
         self.assertIn("stream_filter.py", dispatch_src)
         self.assertIn("--last-activity", dispatch_src)
 
         with patch.dict(os.environ, {"AMASE_MODEL_TIER": "pro", "AGY_BIN": "/bin/true"}):
-            with patch("fleet.subprocess.run") as mock_run:
-                mock_run.return_value = subprocess.CompletedProcess(
-                    args=[], returncode=0, stdout="ok", stderr=""
-                )
-                out = fleet.query_fleet("ping")
-                self.assertEqual(out, "ok")
-                cmd = mock_run.call_args[0][0]
-                self.assertIn("gemini-3.8-flash-low", cmd)
+            with patch("fleet.get_models", return_value=list(fleet.FREE_MODELS)):
+                with patch("fleet.subprocess.run") as mock_run:
+                    mock_run.return_value = subprocess.CompletedProcess(
+                        args=[], returncode=0, stdout="ok", stderr=""
+                    )
+                    out = fleet.query_fleet("ping")
+                    self.assertEqual(out, "ok")
+                    cmd = mock_run.call_args[0][0]
+                    self.assertIn("gemini-4-hydrogen-low", cmd)
+
+            with patch("fleet.get_models", return_value=["agy/gemini-4-hydrogen-high", "opencode/beam-free"]):
+                with patch("fleet.subprocess.run") as mock_run:
+                    mock_run.return_value = subprocess.CompletedProcess(
+                        args=[], returncode=0, stdout="ok", stderr=""
+                    )
+                    out = fleet.query_fleet("ping")
+                    self.assertEqual(out, "ok")
+                    cmd = mock_run.call_args[0][0]
+                    self.assertIn("gemini-4-hydrogen-high", cmd)
 
     def test_emits_activity_heartbeat_during_sustained_active_generation(self):
         active_chunk = json.dumps({
