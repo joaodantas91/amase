@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-155: Resolve opencode/agy dynamically in status.py**
-  - **Goal:** Update `scripts/status.py` to resolve `opencode`/`agy` via `shutil.which` and `os.path.expanduser` instead of hardcoded `/home/joao` paths, and cover the resolution logic in `tests/test_fleet.py`.
-  - **Files:** `scripts/status.py`, `tests/test_fleet.py`
-  - **Criteria:** `python3 -m unittest tests/test_fleet.py` exits 0.
-
 - [ ] **TASK-156: Remove leftover sk-amase-master-key and user paths**
   - **Goal:** Update `scripts/designer.py` and `scripts/test-wiring.sh` to drop hardcoded `sk-amase-master-key` defaults and use environment variables instead.
   - **Files:** `scripts/designer.py`, `scripts/test-wiring.sh`

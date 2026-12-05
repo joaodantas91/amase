@@ -757,3 +757,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update `scripts/fleet.py` to resolve `opencode`/`agy` via `shutil.which` and `os.path.expanduser` instead of `/home/joao`, fix `agy list` to `agy models` in `get_models()`, and add unit tests in `tests/test_fleet.py`.
   - **Files:** `scripts/fleet.py`, `tests/test_fleet.py`
   - **Criteria:** `python3 -m unittest tests/test_fleet.py` exits 0.
+
+- [x] **TASK-155: Resolve opencode/agy dynamically in status.py**
+  - **Goal:** Update `scripts/status.py` to resolve `opencode`/`agy` via `shutil.which` and `os.path.expanduser` instead of hardcoded `/home/joao` paths, and cover the resolution logic in `tests/test_fleet.py`.
+  - **Files:** `scripts/status.py`, `tests/test_fleet.py`
+  - **Criteria:** `python3 -m unittest tests/test_fleet.py` exits 0.
