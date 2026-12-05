@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-11: Add --split CLI mode for decomposing failed backlog items**
-  - **Goal:** Implement `--split` CLI mode in `scripts/pm.py` to decompose a failed backlog item into smaller atomic sub-tasks, covered by unit tests in `tests/test_pm.py`.
-  - **Files:** `scripts/pm.py`, `tests/test_pm.py`
-  - **Criteria:** `python3 -m py_compile scripts/pm.py && python3 -m unittest tests/test_pm.py` exits with code 0.
-
 - [ ] **TASK-12: Implement direct provider HTTP dispatch from YAML without localhost proxy**
   - **Goal:** Update `scripts/fleet.py` to dispatch HTTP requests directly to provider endpoints configured in YAML without routing through a localhost proxy, and add unit tests in `tests/test_fleet.py`.
   - **Files:** `scripts/fleet.py`, `tests/test_fleet.py`
