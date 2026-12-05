@@ -657,3 +657,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update `amase` to print a clean summary of settled vs failed tasks with exact failure reason and trigger `notify-send` if installed when `amase` finishes or halts, with unit tests in `tests/test_cli_wiring.py`.
   - **Files:** `amase`, `tests/test_cli_wiring.py`
   - **Criteria:** `bash -n amase && python3 -m unittest tests/test_cli_wiring.py` exits 0.
+
+- [x] **TASK-135: Ignore and untrack .amase/failures artifacts**
+  - **Goal:** Add `.amase/failures/` to `.gitignore` and `scripts/init-project.sh`, and untrack committed `.amase/failures/TASK-02.*` files.
+  - **Files:** `.gitignore`, `scripts/init-project.sh`
+  - **Criteria:** `git check-ignore -q .amase/failures/ && test -z "$(git ls-files .amase/failures/)" && grep -q '\.amase/failures/' scripts/init-project.sh`
