@@ -306,6 +306,36 @@ class TestFleetDirectYamlDispatch(unittest.TestCase):
         self.assertIn("kilo-fleet", names)
         self.assertEqual(parsed["router_settings"]["model_group_alias"]["gpt-4o"], "coding-fleet")
 
+    def test_load_fleet_config_prefers_user_override_with_repo_fallback(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            user_cfg = os.path.join(tmpdir, "user_fleet.yaml")
+            repo_cfg = os.path.join(tmpdir, "repo_fleet.yaml")
+            env_cfg = os.path.join(tmpdir, "env_fleet.yaml")
+            with open(user_cfg, "w", encoding="utf-8") as f:
+                f.write("model_list:\n  - model_name: user-model\n")
+            with open(repo_cfg, "w", encoding="utf-8") as f:
+                f.write("model_list:\n  - model_name: repo-model\n")
+            with open(env_cfg, "w", encoding="utf-8") as f:
+                f.write("model_list:\n  - model_name: env-model\n")
+
+            env_clean = {k: v for k, v in os.environ.items() if k != "AMASE_FLEET_CONFIG"}
+            with patch.dict(os.environ, env_clean, clear=True):
+                with patch.object(fleet, "USER_FLEET_CONFIG_PATH", user_cfg), \
+                     patch.object(fleet, "FLEET_CONFIG_PATH", repo_cfg):
+                    cfg = fleet.load_fleet_config()
+                    self.assertEqual(cfg["model_list"][0]["model_name"], "user-model")
+
+                with patch.object(fleet, "USER_FLEET_CONFIG_PATH", os.path.join(tmpdir, "missing.yaml")), \
+                     patch.object(fleet, "FLEET_CONFIG_PATH", repo_cfg):
+                    cfg = fleet.load_fleet_config()
+                    self.assertEqual(cfg["model_list"][0]["model_name"], "repo-model")
+
+            with patch.dict(os.environ, {"AMASE_FLEET_CONFIG": env_cfg}, clear=False):
+                with patch.object(fleet, "USER_FLEET_CONFIG_PATH", user_cfg), \
+                     patch.object(fleet, "FLEET_CONFIG_PATH", repo_cfg):
+                    cfg = fleet.load_fleet_config()
+                    self.assertEqual(cfg["model_list"][0]["model_name"], "env-model")
+
 
 class TestFleetBinaryResolution(unittest.TestCase):
     def test_resolve_bin_prefers_env_var(self):

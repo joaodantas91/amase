@@ -42,6 +42,7 @@ OPENROUTER_API_URL = os.getenv("OPENROUTER_API_URL", "https://openrouter.ai/api/
 KILO_API_URL = os.getenv("KILO_API_URL", "https://api.kilo.ai/api/gateway")
 MISTRAL_API_URL = os.getenv("MISTRAL_API_URL", "https://api.mistral.ai/v1")
 OPENCODE_ZEN_API_URL = os.getenv("OPENCODE_ZEN_API_URL", "https://opencode.ai/zen/v1")
+USER_FLEET_CONFIG_PATH = os.path.expanduser("~/.amase/fleet.yaml")
 FLEET_CONFIG_PATH = os.getenv(
     "AMASE_FLEET_CONFIG",
     os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "fleet.yaml"),
@@ -519,7 +520,14 @@ def _parse_fleet_yaml_fallback(raw: str) -> dict:
 
 def load_fleet_config(config_path: str | None = None) -> dict:
     """Load fleet YAML configuration from disk."""
-    path = config_path or FLEET_CONFIG_PATH
+    if config_path:
+        path = config_path
+    elif os.getenv("AMASE_FLEET_CONFIG"):
+        path = os.getenv("AMASE_FLEET_CONFIG")
+    elif os.path.exists(USER_FLEET_CONFIG_PATH):
+        path = USER_FLEET_CONFIG_PATH
+    else:
+        path = FLEET_CONFIG_PATH
     if not path or not os.path.exists(path):
         return {}
     try:
