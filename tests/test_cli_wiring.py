@@ -357,6 +357,121 @@ class TestCliAndRoutingWiring(unittest.TestCase):
         self.assertEqual(dry_res.returncode, 0, dry_res.stderr)
         self.assertIn("TASK-99: Verify CLI routing", dry_res.stdout)
 
+    def test_amase_help_documents_release_and_no_release(self):
+        res = subprocess.run(
+            [AMASE_BIN, "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("amase release", res.stdout)
+        self.assertIn("--no-release", res.stdout)
+
+    def test_amase_release_subcommand_routes_to_release_py(self):
+        help_res = subprocess.run(
+            [AMASE_BIN, "release", "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(help_res.returncode, 0, help_res.stderr)
+        self.assertIn("AMASE SemVer Release Helper", help_res.stdout)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with open(os.path.join(tmpdir, "VERSION"), "w") as f:
+                f.write("1.2.3\n")
+            with open(os.path.join(tmpdir, "CHANGELOG.md"), "w") as f:
+                f.write("# Changelog\n\n## [Unreleased]\n\n### Added\n- New feature\n")
+
+            auto_dry = subprocess.run(
+                [AMASE_BIN, "release", "--repo", tmpdir, "--dry-run"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(auto_dry.returncode, 0, auto_dry.stderr)
+            self.assertIn("1.2.3 -> 1.3.0 (minor)", auto_dry.stdout)
+
+            patch_dry = subprocess.run(
+                [AMASE_BIN, "release", "patch", "--repo", tmpdir, "--dry-run"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(patch_dry.returncode, 0, patch_dry.stderr)
+            self.assertIn("1.2.3 -> 1.2.4 (patch)", patch_dry.stdout)
+
+            with open(os.path.join(tmpdir, "VERSION"), "r") as f:
+                self.assertEqual(f.read(), "1.2.3\n")
+
+    def _init_completed_backlog_repo(self, tmpdir):
+        subprocess.run(["git", "init", tmpdir], capture_output=True, check=True)
+        subprocess.run(["git", "-C", tmpdir, "config", "user.name", "Test"], capture_output=True, check=True)
+        subprocess.run(["git", "-C", tmpdir, "config", "user.email", "test@example.com"], capture_output=True, check=True)
+
+        amase_dir = os.path.join(tmpdir, ".amase")
+        os.makedirs(amase_dir, exist_ok=True)
+        with open(os.path.join(amase_dir, "config.json"), "w") as f:
+            json.dump(
+                {
+                    "schema_version": 2,
+                    "mode": "manual",
+                    "discovery": {"enabled": False},
+                    "concurrency": "sequential",
+                },
+                f,
+            )
+        with open(os.path.join(amase_dir, "scope.md"), "w") as f:
+            f.write("Allowed: scripts/\n")
+        with open(os.path.join(amase_dir, "test-gate.sh"), "w") as f:
+            f.write("#!/usr/bin/env bash\nexit 0\n")
+
+        with open(os.path.join(tmpdir, "BACKLOG.md"), "w") as f:
+            f.write("# Backlog\n\n- [x] **TASK-01: Completed task**\n")
+        with open(os.path.join(tmpdir, "VERSION"), "w") as f:
+            f.write("0.1.0\n")
+        with open(os.path.join(tmpdir, "CHANGELOG.md"), "w") as f:
+            f.write(
+                "# Changelog\n\n## [Unreleased]\n\n### Added\n"
+                "- Implement feature X (TASK-01)\n"
+            )
+
+        subprocess.run(["git", "-C", tmpdir, "add", "."], capture_output=True, check=True)
+        subprocess.run(
+            ["git", "-C", tmpdir, "commit", "-m", "feat: complete TASK-01"],
+            capture_output=True,
+            check=True,
+        )
+
+    def test_amase_loop_auto_releases_on_completion_and_respects_no_release(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._init_completed_backlog_repo(tmpdir)
+            res = subprocess.run(
+                [AMASE_BIN, "--no-inhibit", tmpdir],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            self.assertIn("Running automatic SemVer release", res.stdout)
+            self.assertIn("Bumped version: 0.1.0 -> 0.2.0 (minor)", res.stdout)
+            with open(os.path.join(tmpdir, "VERSION"), "r") as f:
+                self.assertEqual(f.read().strip(), "0.2.0")
+
+        with tempfile.TemporaryDirectory() as tmpdir_no_rel:
+            self._init_completed_backlog_repo(tmpdir_no_rel)
+            res_skip = subprocess.run(
+                [AMASE_BIN, "--no-release", "--no-inhibit", tmpdir_no_rel],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_skip.returncode, 0, res_skip.stderr + res_skip.stdout)
+            self.assertIn("Skipping automatic release (--no-release)", res_skip.stdout)
+            with open(os.path.join(tmpdir_no_rel, "VERSION"), "r") as f:
+                self.assertEqual(f.read().strip(), "0.1.0")
+
 
 if __name__ == "__main__":
     unittest.main()

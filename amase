@@ -45,6 +45,7 @@ CORE COMMANDS:
   amase abort <task_id> [dir]     Safely unmount worktree and prune task branch
   amase task [--dry-run] <goal>   Decompose objective via Project Manager and append to BACKLOG.md
   amase reorder [dir] [--dry-run] Reorder active BACKLOG.md tasks by priority and dependencies
+  amase release [mode] [options]  Bump version, promote CHANGELOG.md, commit, and tag (auto|patch|minor|major)
   amase config [options]          View or modify .amase/config.json settings
   amase stats [dir]               Show telemetry, token usage, cost ($0), and model stats
   amase incidents [options]       List recorded engine incidents and failure retrospectives
@@ -58,6 +59,7 @@ OPTIONS:
   --pro                           Force Pro AI model tier (`agy` Pro models)
   --once, -1, step                Execute a single task and exit cleanly
   --no-inhibit                    Bypass systemd-inhibit sleep inhibition lock
+  --no-release                    Skip automatic SemVer release at the end of the backlog loop
 
 EXAMPLES:
   amase                           # Start autonomous loop in current directory
@@ -89,6 +91,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --once|-1|--single|step)
       export AMASE_ONCE=1
+      shift
+      ;;
+    --no-release)
+      export AMASE_NO_RELEASE=1
       shift
       ;;
     *)
@@ -257,6 +263,29 @@ if [[ "${1:-}" == "reorder" ]]; then
     REORDER_ARGS+=(--repo "$TARGET_DIR")
   fi
   exec "$SCRIPT_DIR/scripts/archive_backlog.py" "${REORDER_ARGS[@]}" "$@"
+fi
+
+if [[ "${1:-}" == "release" ]]; then
+  shift
+  case "${1:-}" in
+    -h|--help)
+      exec python3 "$SCRIPT_DIR/scripts/release.py" "$@"
+      ;;
+    auto|patch|minor|major|record-unreleased)
+      exec python3 "$SCRIPT_DIR/scripts/release.py" "$@"
+      ;;
+    "")
+      exec python3 "$SCRIPT_DIR/scripts/release.py" auto --repo "$TARGET_DIR"
+      ;;
+    *)
+      if [[ -d "$1" ]]; then
+        RELEASE_REPO="$1"
+        shift
+        exec python3 "$SCRIPT_DIR/scripts/release.py" auto --repo "$RELEASE_REPO" "$@"
+      fi
+      exec python3 "$SCRIPT_DIR/scripts/release.py" auto "$@"
+      ;;
+  esac
 fi
 
 if [[ "${1:-}" == "config" ]]; then
@@ -476,6 +505,10 @@ while [[ $# -gt 0 ]]; do
       AMASE_INHIBITED=1
       shift
       ;;
+    --no-release)
+      export AMASE_NO_RELEASE=1
+      shift
+      ;;
     *)
       break
       ;;
@@ -590,6 +623,14 @@ except Exception:
   NEXT_TASK_LINE=$(grep -E "^- \[ \]" "$BACKLOG_FILE" | head -n 1 || true)
   if [ -z "$NEXT_TASK_LINE" ]; then
     echo "[+] All tasks in BACKLOG.md are completed [x]. Swarm loop finished!"
+    if [[ "${AMASE_NO_RELEASE:-0}" == "1" ]]; then
+      echo "[+] Skipping automatic release (--no-release)."
+    elif [[ -f "$SCRIPT_DIR/scripts/release.py" ]]; then
+      echo "[+] Running automatic SemVer release..."
+      if ! python3 "$SCRIPT_DIR/scripts/release.py" auto --repo "$TARGET_DIR"; then
+        echo "[-] Warning: Automatic release failed; continuing." >&2
+      fi
+    fi
     exit 0
   fi
 
