@@ -22,6 +22,9 @@ API_KEY = os.getenv("LITELLM_API_KEY", "sk-amase-master-key")
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 GITHUB_MODELS_URL = os.getenv("GITHUB_MODELS_URL", "https://models.github.ai/inference/chat/completions")
 GROQ_API_URL = os.getenv("GROQ_API_URL", "https://api.groq.com/openai/v1/chat/completions")
+KILO_API_URL = os.getenv("KILO_API_URL", "https://api.kilo.ai/api/gateway")
+MISTRAL_API_URL = os.getenv("MISTRAL_API_URL", "https://api.mistral.ai/v1")
+OPENCODE_ZEN_API_URL = os.getenv("OPENCODE_ZEN_API_URL", "https://opencode.ai/zen/v1")
 
 CACHE_DIR = os.path.expanduser("~/.amase/cache")
 CACHE_FILE = os.path.join(CACHE_DIR, "models.json")
@@ -243,6 +246,9 @@ PROVIDER_SHARDS = [
     "openrouter/openrouter/free",                    # Shard 3: OpenRouter Free
     "opencode/nemotron-3.5-lightning-free",          # Shard 4: Alternative OpenCode pool
     "opencode/deepseek-v4.1-flash-free",             # Shard 5: DeepSeek flash pool
+    "kilo/auto-free",                                # Shard 6: Kilo Code Gateway
+    "mistral/mistral-small-latest",                  # Shard 7: Mistral AI
+    "opencode-zen/nemotron-3.5-lightning-free",      # Shard 8: OpenCode Zen HTTP
 ]
 
 

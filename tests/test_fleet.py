@@ -159,6 +159,23 @@ class TestFleetAgyUsage(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(repo_root, "config", "litellm-config.yaml")))
         self.assertTrue(os.path.isfile(os.path.join(repo_root, "config", "fleet.yaml")))
 
+    def test_fleet_config_and_shards_include_kilo_mistral_opencode_zen(self):
+        repo_root = os.path.dirname(SCRIPTS_DIR)
+        fleet_yaml_path = os.path.join(repo_root, "config", "fleet.yaml")
+        with open(fleet_yaml_path, "r", encoding="utf-8") as f:
+            raw = f.read()
+
+        self.assertIn("https://api.kilo.ai/api/gateway", raw)
+        self.assertIn("os.environ/KILO_API_KEY", raw)
+        self.assertIn("https://api.mistral.ai/v1", raw)
+        self.assertIn("os.environ/MISTRAL_API_KEY", raw)
+        self.assertIn("https://opencode.ai/zen/v1", raw)
+        self.assertIn("os.environ/OPENCODE_ZEN_API_KEY", raw)
+
+        self.assertIn("kilo/auto-free", fleet.PROVIDER_SHARDS)
+        self.assertIn("mistral/mistral-small-latest", fleet.PROVIDER_SHARDS)
+        self.assertIn("opencode-zen/nemotron-3.5-lightning-free", fleet.PROVIDER_SHARDS)
+
 
 if __name__ == "__main__":
     unittest.main()

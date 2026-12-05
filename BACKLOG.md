@@ -7,7 +7,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-09: Add Kilo Code, Mistral AI, and OpenCode Zen HTTP to fleet config and shards**
+- [x] **TASK-09: Add Kilo Code, Mistral AI, and OpenCode Zen HTTP to fleet config and shards**
   - **Goal:** Add Kilo Code (`https://api.kilo.ai/api/gateway`), Mistral AI (`https://api.mistral.ai/v1`), and OpenCode Zen HTTP (`https://opencode.ai/zen/v1`) endpoints to `config/fleet.yaml` and `PROVIDER_SHARDS` in `scripts/fleet.py`.
   - **Files:** `config/fleet.yaml`, `scripts/fleet.py`
   - **Criteria:** `python3 -m py_compile scripts/fleet.py && .amase/test-gate.sh` exits with code 0.

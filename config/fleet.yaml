@@ -89,6 +89,36 @@ model_list:
       api_key: os.environ/OPEN_ROUTER_API_KEY
       drop_params: true
 
+  # ============================================================================
+  # 10. KILO CODE FLEET (Kilo Gateway - $0 Free Tier)
+  # ============================================================================
+  - model_name: kilo-fleet
+    litellm_params:
+      model: openai/kilo/auto-free
+      api_base: https://api.kilo.ai/api/gateway
+      api_key: os.environ/KILO_API_KEY
+      drop_params: true
+
+  # ============================================================================
+  # 11. MISTRAL AI FLEET (Mistral AI Direct HTTP)
+  # ============================================================================
+  - model_name: mistral-fleet
+    litellm_params:
+      model: openai/mistral-small-latest
+      api_base: https://api.mistral.ai/v1
+      api_key: os.environ/MISTRAL_API_KEY
+      drop_params: true
+
+  # ============================================================================
+  # 12. OPENCODE ZEN HTTP FLEET (OpenCode Zen Direct HTTP)
+  # ============================================================================
+  - model_name: opencode-zen-fleet
+    litellm_params:
+      model: openai/nemotron-3.5-lightning-free
+      api_base: https://opencode.ai/zen/v1
+      api_key: os.environ/OPENCODE_ZEN_API_KEY
+      drop_params: true
+
 router_settings:
   routing_strategy: "least-busy"
   fallbacks:
