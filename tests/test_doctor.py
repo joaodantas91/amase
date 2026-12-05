@@ -127,25 +127,7 @@ class TestDoctorEnvironmentChecks(unittest.TestCase):
         self.assertEqual(status, "WARN")
         self.assertIn("systemd-inhibit not found", detail)
 
-    # 6. LiteLLM proxy check
-    @patch("urllib.request.urlopen")
-    def test_check_litellm_online(self, mock_urlopen):
-        mock_resp = MagicMock()
-        mock_resp.status = 200
-        mock_resp.__enter__.return_value = mock_resp
-        mock_urlopen.return_value = mock_resp
-
-        status, detail = doctor.check_litellm("http://localhost:4000/health")
-        self.assertEqual(status, "PASS")
-        self.assertIn("LiteLLM fallback proxy active", detail)
-
-    @patch("urllib.request.urlopen", side_effect=Exception("Connection refused"))
-    def test_check_litellm_offline(self, _mock_urlopen):
-        status, detail = doctor.check_litellm("http://localhost:4000/health")
-        self.assertEqual(status, "WARN")
-        self.assertIn("LiteLLM proxy offline", detail)
-
-    # 7. Terminal tab / Multiplexer check
+    # 6. Terminal tab / Multiplexer check
     def test_check_terminal_tab_with_ptyxis_and_display(self):
         with patch("shutil.which", return_value="/usr/bin/ptyxis"), \
              patch("os.path.exists", return_value=True), \
@@ -182,19 +164,54 @@ class TestDoctorEnvironmentChecks(unittest.TestCase):
             self.assertIn("NVIDIA_API_KEY", detail)
             self.assertIn("GROQ_API_KEY", detail)
 
+    def test_check_api_keys_new_providers_from_env(self):
+        env_keys = {
+            "KILO_API_KEY": "kilo-test-key",
+            "MISTRAL_API_KEY": "mistral-test-key",
+            "OPENCODE_ZEN_API_KEY": "oc-test-key",
+        }
+        with patch.dict(os.environ, env_keys, clear=True):
+            status, detail = doctor.check_api_keys(self.temp_dir.name)
+            self.assertEqual(status, "PASS")
+            self.assertIn("KILO_API_KEY", detail)
+            self.assertIn("MISTRAL_API_KEY", detail)
+            self.assertIn("OPENCODE_ZEN_API_KEY", detail)
+
     def test_check_api_keys_from_env_file(self):
-        env_content = "NVIDIA_API_KEY=nv-sample\nGROQ_API_KEY=your_key_here\n"
+        env_content = "NVIDIA_API_KEY=nv-sample\nGROQ_API_KEY=your_key_here\nKILO_API_KEY=kilo-sample\nMISTRAL_API_KEY=\"\"\n"
         with open(os.path.join(self.temp_dir.name, ".env"), "w") as f:
             f.write(env_content)
 
-        clean_env = {k: v for k, v in os.environ.items() if k not in ("NVIDIA_API_KEY", "GROQ_API_KEY", "OPEN_ROUTER_API_KEY")}
+        all_keys = (
+            "NVIDIA_API_KEY",
+            "GROQ_API_KEY",
+            "OPEN_ROUTER_API_KEY",
+            "GEMINI_API_KEY",
+            "OPEN_AI_API_KEY",
+            "KILO_API_KEY",
+            "MISTRAL_API_KEY",
+            "OPENCODE_ZEN_API_KEY",
+        )
+        clean_env = {k: v for k, v in os.environ.items() if k not in all_keys}
         with patch.dict(os.environ, clean_env, clear=True):
             status, detail = doctor.check_api_keys(self.temp_dir.name)
             self.assertEqual(status, "PASS")
             self.assertIn("NVIDIA_API_KEY", detail)
+            self.assertIn("KILO_API_KEY", detail)
+            self.assertNotIn("MISTRAL_API_KEY", detail)
 
     def test_check_api_keys_missing(self):
-        clean_env = {k: v for k, v in os.environ.items() if k not in ("NVIDIA_API_KEY", "GROQ_API_KEY", "OPEN_ROUTER_API_KEY")}
+        all_keys = (
+            "NVIDIA_API_KEY",
+            "GROQ_API_KEY",
+            "OPEN_ROUTER_API_KEY",
+            "GEMINI_API_KEY",
+            "OPEN_AI_API_KEY",
+            "KILO_API_KEY",
+            "MISTRAL_API_KEY",
+            "OPENCODE_ZEN_API_KEY",
+        )
+        clean_env = {k: v for k, v in os.environ.items() if k not in all_keys}
         with patch.dict(os.environ, clean_env, clear=True):
             status, detail = doctor.check_api_keys(self.temp_dir.name)
             self.assertEqual(status, "WARN")
@@ -294,15 +311,15 @@ class TestDoctorEnvironmentChecks(unittest.TestCase):
 
     # 12. Full health check list aggregation
     def test_get_health_checks_returns_all_components(self):
+        self.assertFalse(hasattr(doctor, "check_litellm"))
         checks = doctor.get_health_checks(REPO_ROOT)
-        self.assertEqual(len(checks), 11)
+        self.assertEqual(len(checks), 10)
         check_names = [name for name, _ in checks]
         expected_names = [
             "Git Version & Worktrees",
             "Python Runtime",
             "OpenCode CLI Tool",
             "OpenCode SQLite Safety",
-            "LiteLLM Proxy",
             "Terminal Multiplexer",
             "Model Fleet API Keys",
             "GitHub Models Connector",

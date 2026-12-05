@@ -81,18 +81,6 @@ def check_systemd_inhibit():
     return "WARN", "systemd-inhibit not found (laptop may sleep if lid is closed)"
 
 
-def check_litellm(url=None):
-    target_url = url or os.getenv("LITELLM_URL", "http://localhost/health")
-    try:
-        req = urllib.request.Request(target_url, headers={"Authorization": "Bearer sk-amase-master-key"})
-        with urllib.request.urlopen(req, timeout=2) as resp:
-            if resp.status == 200:
-                return "PASS", "LiteLLM fallback proxy active on http://localhost"
-    except Exception:
-        pass
-    return "WARN", "LiteLLM proxy offline. Ensure free fleet models are configured if fallback is needed."
-
-
 def check_terminal_tab():
     ptyxis = shutil.which("ptyxis") or "/usr/bin/ptyxis"
     has_display = bool(os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"))
@@ -106,7 +94,16 @@ def check_terminal_tab():
 def check_api_keys(orchestrator_dir):
     env_file = os.path.join(orchestrator_dir, ".env")
     keys_found = []
-    keys_to_check = ["NVIDIA_API_KEY", "GROQ_API_KEY", "OPEN_ROUTER_API_KEY", "GEMINI_API_KEY", "OPEN_AI_API_KEY"]
+    keys_to_check = [
+        "NVIDIA_API_KEY",
+        "GROQ_API_KEY",
+        "OPEN_ROUTER_API_KEY",
+        "GEMINI_API_KEY",
+        "OPEN_AI_API_KEY",
+        "KILO_API_KEY",
+        "MISTRAL_API_KEY",
+        "OPENCODE_ZEN_API_KEY",
+    ]
     
     # Read from environment or .env
     for k in keys_to_check:
@@ -118,7 +115,7 @@ def check_api_keys(orchestrator_dir):
             for line in f:
                 for k in keys_to_check:
                     if line.startswith(f"{k}=") and k not in keys_found:
-                        val = line.split("=", 1)[1].strip()
+                        val = line.split("=", 1)[1].strip().strip('"').strip("'")
                         if val and not val.startswith("your_"):
                             keys_found.append(k)
 
@@ -211,7 +208,6 @@ def get_health_checks(target_dir, heal=False, orchestrator_dir=None):
         ("Python Runtime", check_python()),
         ("OpenCode CLI Tool", check_opencode()),
         ("OpenCode SQLite Safety", check_opencode_db()),
-        ("LiteLLM Proxy", check_litellm()),
         ("Terminal Multiplexer", check_terminal_tab()),
         ("Model Fleet API Keys", check_api_keys(orchestrator_dir)),
         ("GitHub Models Connector", check_github_models()),
