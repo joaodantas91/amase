@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-05: Enforce max 2 files atomicity guard and remove max_tasks=3 cap in scripts/pm.py**
-  - **Goal:** Update `scripts/pm.py` to enforce a maximum of 2 files per task for weak-AI atomicity and remove the `max_tasks=3` cap, with unit tests covering both behaviors in `tests/test_pm.py`.
-  - **Files:** `scripts/pm.py`, `tests/test_pm.py`
-  - **Criteria:** `python3 -m unittest discover -s tests -p "test_pm.py"` exits with code 0.
-
 - [ ] **TASK-07: Wire retry failure feedback and auto-split on repeated failure in `scripts/run-task.sh`**
   - **Goal:** Update `scripts/run-task.sh` to pass previous failure output into retry prompts and invoke `scripts/pm.py --split` automatically when a task fails repeatedly.
   - **Files:** `scripts/run-task.sh`
