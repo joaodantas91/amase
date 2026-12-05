@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [x] **TASK-13: Replace hardcoded model fallback with live lookup and updated default**
-  - **Goal:** Replace hardcoded `gemini-3.8-flash` references with live `get_models()` resolution and `gemini-4-hydrogen-low` as the default fallback in `scripts/fleet.py` and `scripts/dispatch-worker.sh`.
-  - **Files:** `scripts/fleet.py`, `scripts/dispatch-worker.sh`
-  - **Criteria:** `python3 -m py_compile scripts/fleet.py && bash -n scripts/dispatch-worker.sh && .amase/test-gate.sh` exits with code 0.
-
 - [ ] **TASK-14: Negative-cache invalid model errors in quota manager**
   - **Goal:** Update `scripts/quota_manager.py` to negative-cache invalid model errors and add unit tests in `tests/test_quota_manager.py`.
   - **Files:** `scripts/quota_manager.py`, `tests/test_quota_manager.py`
