@@ -61,7 +61,7 @@ class TestProjectManager(unittest.TestCase):
             self.assertIn("scripts/pm.py", prompt)
             self.assertIn("Bootstrap CLI", prompt)
 
-    def test_sanitize_decomposed_tasks_dedupes_reassigns_and_caps_at_three(self):
+    def test_sanitize_decomposed_tasks_dedupes_reassigns_without_three_cap(self):
         backlog = textwrap.dedent("""
         - [x] **TASK-05: Existing Auth Token Validator**
         - [ ] **TASK-06: Pending Rate Limiter Middleware**
@@ -88,19 +88,19 @@ class TestProjectManager(unittest.TestCase):
           - **Files:** scripts/telemetry.py
           - **Criteria:** python3 -m unittest tests/test_telemetry.py
 
-        - [ ] **TASK-09: Fourth Extra Task Should Be Capped**
-          - **Goal:** Should not be returned.
+        - [ ] **TASK-09: Fourth Extra Task Should Be Kept**
+          - **Goal:** Should be returned now that max_tasks=3 cap is removed.
           - **Files:** scripts/extra.py
           - **Criteria:** exit 0
         """).strip()
 
-        tasks = pm.sanitize_decomposed_tasks(raw_output, backlog_text=backlog, max_tasks=3)
-        self.assertEqual(len(tasks), 3)
+        tasks = pm.sanitize_decomposed_tasks(raw_output, backlog_text=backlog)
+        self.assertEqual(len(tasks), 4)
         self.assertIn("**TASK-07: Add Webhook Retry Backoff**", tasks[0])
         self.assertIn("**TASK-08: Add Webhook Dead-Letter Queue**", tasks[1])
         self.assertIn("**TASK-09: Add Webhook Metrics Counter**", tasks[2])
+        self.assertIn("**TASK-10: Fourth Extra Task Should Be Kept**", tasks[3])
         self.assertNotIn("Existing Auth Token Validator", "\n".join(tasks))
-        self.assertNotIn("Fourth Extra Task", "\n".join(tasks))
 
     def test_decompose_objective_uses_fleet_and_records_telemetry(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -187,6 +187,7 @@ class TestProjectManager(unittest.TestCase):
             ("unbalanced double quote", '- [ ] **TASK-10: T**\n  - **Criteria:** python3 -m unittest -p "test_pm.py'),
             ("unbalanced single quote", "- [ ] **TASK-10: T**\n  - **Criteria:** python3 -c 'print(1)"),
             ("unbalanced backtick", "- [ ] **TASK-10: T**\n  - **Criteria:** `pytest tests/test_pm.py"),
+            ("exceeds max 2 files", "- [ ] **TASK-10: T**\n  - **Goal:** G\n  - **Files:** a.py, b.py, c.py\n  - **Criteria:** exit 0"),
         ]
         for label, block in invalid_cases:
             with self.subTest(label=label):
@@ -214,6 +215,21 @@ class TestProjectManager(unittest.TestCase):
         tasks = pm.sanitize_decomposed_tasks(raw_output, backlog_text="- [x] **TASK-01: Init**\n")
         self.assertEqual(len(tasks), 1)
         self.assertIn("**TASK-04: Valid Task**", tasks[0])
+
+        too_many_files = textwrap.dedent("""
+        - [ ] **TASK-02: Too Many Files**
+          - **Goal:** Violates 2-file atomicity guard.
+          - **Files:** scripts/a.py, scripts/b.py, scripts/c.py
+          - **Criteria:** exit 0
+
+        - [ ] **TASK-03: Atomic Two Files**
+          - **Goal:** Fits 2-file atomicity guard.
+          - **Files:** scripts/a.py, tests/test_a.py
+          - **Criteria:** exit 0
+        """).strip()
+        filtered = pm.sanitize_decomposed_tasks(too_many_files, backlog_text="- [x] **TASK-01: Init**\n")
+        self.assertEqual(len(filtered), 1)
+        self.assertIn("**TASK-03: Atomic Two Files**", filtered[0])
 
         with tempfile.TemporaryDirectory() as tmpdir:
             backlog_path = os.path.join(tmpdir, "BACKLOG.md")

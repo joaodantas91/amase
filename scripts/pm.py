@@ -91,17 +91,17 @@ def build_decomposition_prompt(
     backlog_section = f"\nRECENT BACKLOG:\n{backlog_tail}\n" if backlog_tail else ""
 
     return f"""You are the Project Manager (pm) persona.
-Decompose the user objective into 1 to 3 minimal, atomic, verifiable vertical-slice tasks.
+Decompose the user objective into minimal, atomic, verifiable vertical-slice tasks (max 2 files per task).
 Start numbering new tasks at TASK-{next_num:02d}.
 Strictly obey PROJECT SCOPE BOUNDARIES, reference real paths from EXISTING REPOSITORY FILES (or allowed new modules/tests), and do NOT duplicate EXISTING BACKLOG TITLES.
 
 USER OBJECTIVE:
 {objective.strip()}
 {status_section}{scope_section}{files_section}{existing_section}{backlog_section}
-Respond ONLY with 1-3 markdown tasks in this exact format:
+Respond ONLY with markdown tasks in this exact format:
 - [ ] **TASK-{next_num:02d}: <Title>**
   - **Goal:** <Goal in 1 sentence>
-  - **Files:** <Exact target files>
+  - **Files:** <Exact target files (max 2)>
   - **Criteria:** <Deterministic command/test verification exiting 0>
 """
 
@@ -155,6 +155,16 @@ def validate_task_block(block_text: str) -> tuple[bool, str]:
 
     if criteria.endswith(("...", "…", "\\", "&&", "||", "|")):
         return False, "truncated Criteria string"
+
+    files_match = re.search(
+        r"^\s*-\s*\*\*Files:\*\*\s*(.*)$", block_text, flags=re.MULTILINE
+    )
+    if files_match:
+        file_entries = [
+            entry.strip() for entry in files_match.group(1).split(",") if entry.strip()
+        ]
+        if len(file_entries) > 2:
+            return False, f"exceeds max 2 files atomicity guard ({len(file_entries)} files)"
 
     return True, ""
 
@@ -217,9 +227,9 @@ def remove_pending_task(
 def sanitize_decomposed_tasks(
     raw_output: str,
     backlog_text: str = "",
-    max_tasks: int = 3,
+    max_tasks: int | None = None,
 ) -> list[str]:
-    """Filter, validate, deduplicate against backlog, normalize IDs, and cap at 1-3 task blocks."""
+    """Filter, validate, deduplicate against backlog, and normalize IDs for task blocks."""
     blocks = scout.extract_task_blocks(raw_output or "")
     existing_ids = scout.extract_task_ids(backlog_text)
     existing_titles = scout.extract_all_backlog_titles(backlog_text)
@@ -249,7 +259,7 @@ def sanitize_decomposed_tasks(
         used_ids.add(task_id)
         existing_titles.append(block["title"])
         accepted.append(text)
-        if len(accepted) >= max_tasks:
+        if max_tasks is not None and len(accepted) >= max_tasks:
             break
 
     return accepted
@@ -326,7 +336,7 @@ def decompose_objective(
         if not content:
             return ""
         backlog_text = scout._read_slice(backlog_path, max_chars=200000)
-        tasks = sanitize_decomposed_tasks(content, backlog_text=backlog_text, max_tasks=3)
+        tasks = sanitize_decomposed_tasks(content, backlog_text=backlog_text)
         return "\n\n".join(tasks)
     except Exception as exc:
         sys.stderr.write(f"PM decomposition failed: {exc}\n")
