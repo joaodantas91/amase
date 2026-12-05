@@ -767,3 +767,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update `scripts/designer.py` and `scripts/test-wiring.sh` to drop hardcoded `sk-amase-master-key` defaults and use environment variables instead.
   - **Files:** `scripts/designer.py`, `scripts/test-wiring.sh`
   - **Criteria:** `python3 -m unittest tests/test_cli_wiring.py` exits 0.
+
+- [x] **TASK-157: Update example paths in run-task.sh and settle-task.sh**
+  - **Goal:** Replace hardcoded user paths in `scripts/run-task.sh` and `scripts/settle-task.sh` with portable `$HOME` or dynamic path examples.
+  - **Files:** `scripts/run-task.sh`, `scripts/settle-task.sh`
+  - **Criteria:** `python3 -m unittest tests/test_cli_wiring.py` exits 0.

@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-157: Update example paths in run-task.sh and settle-task.sh**
-  - **Goal:** Replace hardcoded user paths in `scripts/run-task.sh` and `scripts/settle-task.sh` with portable `$HOME` or dynamic path examples.
-  - **Files:** `scripts/run-task.sh`, `scripts/settle-task.sh`
-  - **Criteria:** `python3 -m unittest tests/test_cli_wiring.py` exits 0.
-
 - [ ] **TASK-158: Add unittest coverage for CLI wiring**
   - **Goal:** Add unit tests in `tests/test_cli_wiring.py` verifying that `scripts/designer.py`, `scripts/test-wiring.sh`, `scripts/run-task.sh`, and `scripts/settle-task.sh` contain no hardcoded `sk-amase-master-key` defaults or user paths.
   - **Files:** `tests/test_cli_wiring.py`
