@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-05: Document CLI flags and License in README**
-  - **Goal:** Document all `amase --help` commands and flags including `release` and `--no-release` in `README.md` and add a License section.
-  - **Files:** `README.md`
-  - **Criteria:** `grep -q -- '--no-release' README.md && grep -qi 'license' README.md && .amase/test-gate.sh`
-
 - [ ] **TASK-06: Condense README to 220 lines or fewer**
   - **Goal:** Trim redundant prose and examples in `README.md` so the file is 220 lines or fewer while preserving CLI documentation and the License section.
   - **Files:** `README.md`
