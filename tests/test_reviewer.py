@@ -70,6 +70,7 @@ class TestReviewerPromptBuilder(unittest.TestCase):
         self.assertIn("### FILE: scripts/a.py", prompt)
         self.assertIn("APPROVED:", prompt)
         self.assertIn("REJECTED:", prompt)
+        self.assertIn(f"at most {reviewer.MAX_FINDINGS}", prompt)
 
     def test_build_review_prompt_truncates_oversized_diff(self):
         oversized = "Z" * (reviewer.MAX_DIFF_CHARS + 500)
@@ -113,6 +114,22 @@ class TestReviewerVerdictParser(unittest.TestCase):
         unknown = reviewer.parse_review_verdict("Looks okay I guess")
         self.assertFalse(unknown["approved"])
         self.assertEqual(unknown["status"], "rejected")
+
+    def test_parse_rejected_caps_findings_at_8_prioritizing_p0(self):
+        self.assertEqual(reviewer.MAX_FINDINGS, 8)
+        lines = [
+            f"REJECTED: [P3|LOW] Minor   nit {i} at scripts/low_{i}.py:{i + 1}"
+            for i in range(6)
+        ] + [
+            f"REJECTED: [P0|HIGH] Critical bug {i} at scripts/crit_{i}.py:{i + 1}"
+            for i in range(4)
+        ]
+        verdict = reviewer.parse_review_verdict("\n".join(lines))
+        self.assertFalse(verdict["approved"])
+        self.assertEqual(len(verdict["violations"]), 8)
+        p0_count = sum(1 for v in verdict["violations"] if v["priority"] == "P0")
+        self.assertEqual(p0_count, 4)
+        self.assertEqual(verdict["violations"][4]["rule"], "Minor nit 0")
 
 
 class TestReviewerRunnerAndCLI(unittest.TestCase):
@@ -160,6 +177,24 @@ class TestReviewerRunnerAndCLI(unittest.TestCase):
         payload = json.loads(buf.getvalue())
         self.assertFalse(payload["approved"])
         self.assertEqual(payload["violations"][0]["file_line"], "scripts/x.py:12")
+        self.assertEqual(len(buf.getvalue().strip().splitlines()), 1)
+
+    def test_main_caps_plain_output_at_max_findings(self):
+        lines = "\n".join(
+            f"REJECTED: [P1|MEDIUM] Issue {i} at scripts/f_{i}.py:{i + 1}"
+            for i in range(12)
+        )
+        buf = io.StringIO()
+        with (
+            patch("reviewer.query_fleet", return_value=lines),
+            patch("reviewer.get_last_usage", return_value={}),
+            patch("reviewer.record_telemetry"),
+            redirect_stdout(buf),
+        ):
+            code = reviewer.main(["--repo", REPO_ROOT])
+        self.assertEqual(code, 1)
+        out_lines = buf.getvalue().strip().splitlines()
+        self.assertEqual(len(out_lines), reviewer.MAX_FINDINGS)
 
     def test_main_dry_run_exits_zero(self):
         buf = io.StringIO()

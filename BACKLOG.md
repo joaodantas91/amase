@@ -7,7 +7,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-144: Enforce reviewer cap and preserve nocompress tags**
+- [x] **TASK-144: Enforce reviewer cap and preserve nocompress tags**
   - **Goal:** Update `scripts/reviewer.py` to cap findings at `<=8` with compact output and add unit tests in `tests/test_reviewer.py`.
   - **Files:** `scripts/reviewer.py`, `tests/test_reviewer.py`
   - **Criteria:** `python3 -m unittest tests/test_reviewer.py`

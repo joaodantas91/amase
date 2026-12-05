@@ -27,6 +27,7 @@ DEFAULT_PERSONA_PATH = os.path.join(ORCHESTRATOR_ROOT, "personas", "reviewer.md"
 
 MAX_DIFF_CHARS = 4000
 MAX_FILES_CHARS = 4000
+MAX_FINDINGS = 8
 
 _REJECTED_STRUCTURED_RE = re.compile(
     r"^(?:[-*]\s*)?REJECTED:\s*\[(P[0-3])\|(HIGH|MEDIUM|LOW)\]\s*(.+?)\s+at\s+"
@@ -113,7 +114,7 @@ def build_review_prompt(diff: str = "", files_context: str = "") -> str:
 
     prompt += (
         "\nOUTPUT CONTRACT:\n"
-        "- If violations exist, output one line per violation:\n"
+        f"- If violations exist, output at most {MAX_FINDINGS} terse one-line findings:\n"
         "  REJECTED: [<P0-P3>|<HIGH|MEDIUM|LOW>] <rule violated> at file:line\n"
         "- If clean, output:\n"
         "  APPROVED: <concise summary>\n"
@@ -121,7 +122,9 @@ def build_review_prompt(diff: str = "", files_context: str = "") -> str:
     return prompt
 
 
-def parse_review_verdict(raw_output: str) -> Dict[str, Any]:
+def parse_review_verdict(
+    raw_output: str, max_findings: int = MAX_FINDINGS
+) -> Dict[str, Any]:
     """Parse structured APPROVED/REJECTED reviewer output into a verdict dict."""
     if not raw_output or not raw_output.strip():
         return {
@@ -146,7 +149,7 @@ def parse_review_verdict(raw_output: str) -> Dict[str, Any]:
         if struct_match:
             priority = struct_match.group(1).upper()
             confidence = struct_match.group(2).upper()
-            rule = struct_match.group(3).strip()
+            rule = " ".join(struct_match.group(3).split())
             file_line = struct_match.group(4).strip()
             line_num = int(file_line.split(":")[1].split("-")[0])
             if line_num <= 0:
@@ -176,6 +179,8 @@ def parse_review_verdict(raw_output: str) -> Dict[str, Any]:
             approved_summary = approved_match.group(1).strip() or "Clean"
 
     violations.sort(key=lambda v: _PRIORITY_ORDER.get(v["priority"], 99))
+    if max_findings >= 0:
+        violations = violations[:max_findings]
 
     if violations or generic_rejections:
         summary = (
@@ -334,7 +339,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
 
     if args.json_output:
-        print(json.dumps(verdict, indent=2))
+        print(json.dumps(verdict, separators=(",", ":")))
     elif verdict["approved"]:
         print(f"APPROVED: {verdict['summary']}")
     elif verdict["violations"]:
