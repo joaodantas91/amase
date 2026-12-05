@@ -92,7 +92,7 @@ def outline_python(src):
                 names = []
                 targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                 for t in targets:
-                    if isinstance(t, ast.Name) and t.id.isupper():
+                    if isinstance(t, ast.Name) and t.id.isupper() and not t.id.startswith("_"):
                         names.append(t.id)
                 if names:
                     out.append(f"{pad}{', '.join(names)}  L{node.lineno}")
@@ -274,7 +274,7 @@ def _matches_target_files(path, patterns):
     return False
 
 
-def iter_files(target, max_depth, target_files=None):
+def iter_files(target, max_depth, target_files=None, skip_tests=False):
     if os.path.isfile(target):
         if target_files is None or _matches_target_files(target, target_files):
             yield target
@@ -285,6 +285,7 @@ def iter_files(target, max_depth, target_files=None):
         dirnames[:] = sorted(
             d for d in dirnames
             if d not in SKIP_DIRS and not d.startswith(".")
+            and not (skip_tests and d == "tests")
         )
         if max_depth is not None and depth >= max_depth:
             dirnames[:] = []
@@ -338,9 +339,10 @@ def main(argv=None):
         return 1
 
     filter_term = args.filter.lower() if args.filter else None
+    skip_tests = not args.target_files and not args.filter
     files = 0
     symbols = 0
-    for path in iter_files(args.target, args.max_depth, args.target_files):
+    for path in iter_files(args.target, args.max_depth, args.target_files, skip_tests=skip_tests):
         result = outline_file(path)
         if result is None:
             if args.include_empty and os.path.isfile(path):
@@ -355,12 +357,13 @@ def main(argv=None):
         files += 1
         symbols += len(syms)
         if args.include_symbols_only:
+            print(f"{rel}:")
             for line in syms:
                 m = re.match(r'(.+)  L(\d+)$', line)
                 if m:
-                    print(f"{rel}: {m.group(1)} (L{m.group(2)})")
+                    print(f"  {m.group(1)} (L{m.group(2)})")
                 else:
-                    print(f"{rel}: {line}")
+                    print(f"  {line}")
         else:
             print(f"{rel}: {nlines} lines")
             for line in syms:
