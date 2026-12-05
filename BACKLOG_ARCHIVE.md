@@ -727,3 +727,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update `README.md` line 97 from `1–3 atomic` to `atomic` and line 22 to include Kilo/Mistral/OpenCode Zen while keeping total line count at or below 220 lines.
   - **Files:** `README.md`
   - **Criteria:** `grep -q "Kilo" README.md && ! grep -q "1–3 atomic" README.md && [ "$(wc -l < README.md)" -le 220 ] && ./.amase/test-gate.sh` exits 0.
+
+- [x] **TASK-149: Deduplicate .agents/skills via symlink to skills**
+  - **Goal:** Replace the duplicate tracked `.agents/skills` directory with a relative symlink to `../skills` while keeping `skills/` canonical so all scripts and `.agents/skills` paths resolve.
+  - **Files:** `.agents/skills`, `.amase/test-gate.sh`
+  - **Criteria:** `test -L .agents/skills && [ "$(readlink .agents/skills)" = "../skills" ] && ./.amase/test-gate.sh`
