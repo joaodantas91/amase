@@ -7,8 +7,13 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-02: Simplify README and remove stale LiteLLM references**
-  - **Goal:** Condense `README.md` to 220 lines or fewer, remove all LiteLLM/`:4000` references, document all `amase --help` commands/flags including `release`/`--no-release`, and add a License section.
+- [ ] **TASK-05: Document CLI flags and License in README**
+  - **Goal:** Document all `amase --help` commands and flags including `release` and `--no-release` in `README.md` and add a License section.
+  - **Files:** `README.md`
+  - **Criteria:** `grep -q -- '--no-release' README.md && grep -qi 'license' README.md && .amase/test-gate.sh`
+
+- [ ] **TASK-06: Condense README to 220 lines or fewer**
+  - **Goal:** Trim redundant prose and examples in `README.md` so the file is 220 lines or fewer while preserving CLI documentation and the License section.
   - **Files:** `README.md`
   - **Criteria:** `[ $(wc -l < README.md) -le 220 ] && ! grep -qiE 'litellm|:4000' README.md && grep -q -- '--no-release' README.md && grep -qi 'license' README.md && .amase/test-gate.sh`
 
