@@ -1,5 +1,6 @@
 """Unit tests for AMASE Reviewer Persona Runner (TASK-19)."""
 
+import importlib.util
 import io
 import json
 import os
@@ -203,6 +204,52 @@ class TestReviewerRunnerAndCLI(unittest.TestCase):
             code = reviewer.main(["--repo", REPO_ROOT, "--dry-run"])
         self.assertEqual(code, 0)
         self.assertIn("OUTPUT CONTRACT:", buf.getvalue())
+
+
+def _load_prune_prompt():
+    script_path = os.path.join(SCRIPTS_DIR, "prune-prompt.py")
+    spec = importlib.util.spec_from_file_location("prune_prompt_mod", script_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestPrunePromptNocompress(unittest.TestCase):
+    """Tests nocompress block preservation in scripts/prune-prompt.py."""
+
+    def test_preserves_nocompress_blocks_while_pruning_surrounding_content(self):
+        prune_mod = _load_prune_prompt()
+        nocompress_block = (
+            "<!-- nocompress -->\n"
+            "keep trailing spaces   \n"
+            "\n\n\n"
+            "<!-- keep inner comment -->\n"
+            "<!-- /nocompress -->"
+        )
+        raw = (
+            "# Title   \n"
+            "<!-- remove outside comment -->\n"
+            "\n\n\n"
+            f"{nocompress_block}\n"
+            "\n\n\n"
+            "Footer   \n"
+        )
+        pruned = prune_mod.prune_prompt(raw)
+        self.assertIn(nocompress_block, pruned)
+        self.assertNotIn("remove outside comment", pruned)
+        self.assertIn("# Title\n\n", pruned)
+        self.assertTrue(pruned.endswith("Footer"))
+
+    def test_preserves_multiple_nocompress_blocks(self):
+        prune_mod = _load_prune_prompt()
+        block_one = "<!-- nocompress -->first   block\n\n\nline<!-- /nocompress -->"
+        block_two = "<!--nocompress-->second\n\n\nblock<!--/nocompress-->"
+        raw = f"{block_one}\n<!-- strip -->\n\n\n{block_two}\n"
+        pruned = prune_mod.prune_prompt(raw)
+        self.assertIn(block_one, pruned)
+        self.assertIn(block_two, pruned)
+        self.assertNotIn("strip", pruned)
 
 
 if __name__ == "__main__":
