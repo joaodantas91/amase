@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-15: Skip model abort logging during worker dispatch**
-  - **Goal:** Update `scripts/dispatch-worker.sh` to skip `MODEL_ABORT` logging when handling invalid model errors.
-  - **Files:** `scripts/dispatch-worker.sh`
-  - **Criteria:** `bash -n scripts/dispatch-worker.sh && .amase/test-gate.sh` exits with code 0.
-
 - [ ] **TASK-16: Add confidence, priority, and evidence requirements to review personas**
   - **Goal:** Update `personas/sentinel.md`, `personas/reviewer.md`, and `personas/scout.md` to require `Confidence` (`HIGH`/`MEDIUM`/`LOW`), `Priority` (`P0`-`P3`), and `file:line` evidence while keeping each file under 3KB.
   - **Files:** `personas/sentinel.md`, `personas/reviewer.md`, `personas/scout.md`
