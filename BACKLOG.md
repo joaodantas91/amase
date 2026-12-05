@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-140: Sync amase-invariants and trim skill boilerplate**
-  - **Goal:** Reconcile `skills/amase-invariants/SKILL.md` and `.agents/skills/amase-invariants/SKILL.md` so both share identical, compact rules with all NEVER/paths invariants intact.
-  - **Files:** `skills/amase-invariants/SKILL.md`, `.agents/skills/amase-invariants/SKILL.md`
-  - **Criteria:** `python3 -m unittest discover -s tests`
-
 - [ ] **TASK-141: Trim verbose examples from caveman and ponytail skills**
   - **Goal:** Remove verbose example blocks from `skills/caveman/SKILL.md` and `skills/ponytail/SKILL.md` while preserving all core rules, NEVER constraints, and path references.
   - **Files:** `skills/caveman/SKILL.md`, `skills/ponytail/SKILL.md`

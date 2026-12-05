@@ -682,3 +682,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update `scripts/run-task.sh` so `ui-ux-pro-max` is only copied into worktrees on UI tasks and avoid duplicating both `skills/` and `.agents/skills/`, with unit tests in `tests/test_run_task.py`.
   - **Files:** `scripts/run-task.sh`, `tests/test_run_task.py`
   - **Criteria:** `python3 -m unittest tests/test_run_task.py`
+
+- [x] **TASK-140: Sync amase-invariants and trim skill boilerplate**
+  - **Goal:** Reconcile `skills/amase-invariants/SKILL.md` and `.agents/skills/amase-invariants/SKILL.md` so both share identical, compact rules with all NEVER/paths invariants intact.
+  - **Files:** `skills/amase-invariants/SKILL.md`, `.agents/skills/amase-invariants/SKILL.md`
+  - **Criteria:** `python3 -m unittest discover -s tests`
