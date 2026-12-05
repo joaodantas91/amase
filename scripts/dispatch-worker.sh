@@ -49,12 +49,11 @@ if [ -f "$CONFIG_FILE" ]; then
   done < <(jq -r '.persona_routing.builder[]?' "$CONFIG_FILE" 2>/dev/null || true)
 fi
 
-# If builder visible tab is disabled or headless flag set, run headless
-# NOTE: When DISPLAY/WAYLAND_DISPLAY is active, open GUI tab even when invoked from agent subshells unless --headless is requested.
-if [[ "$BUILDER_VISIBLE_TAB" == "false" || "${AMASE_GUI_TAB:-}" == "0" ]]; then
-  USE_GUI_TAB=0
+# Default worker UI to detached tmux (unless AMASE_GUI_TAB=1 explicitly requests a GUI tab)
+if [[ "${AMASE_GUI_TAB:-}" == "1" && "$BUILDER_VISIBLE_TAB" != "false" ]]; then
+  USE_GUI_TAB=1
 else
-  USE_GUI_TAB="${AMASE_GUI_TAB:-1}"
+  USE_GUI_TAB=0
 fi
 [[ -n "${AMASE_MODEL_TIER:-}" ]] && MODEL_TIER="$AMASE_MODEL_TIER"
 
@@ -150,6 +149,7 @@ cleanup_on_interrupt() {
   echo "[!] Worker dispatch interrupted. Cleaning up worker processes and worktree..."
   pkill -P $$ 2>/dev/null || true
   pkill -f "$WORKTREE/.amase-run.sh" 2>/dev/null || true
+  tmux kill-session -t "amase-$TASK_NAME" 2>/dev/null || true
   local parent_dir
   parent_dir="$(cd "$WORKTREE/../.." 2>/dev/null && pwd || true)"
   "$ORCHESTRATOR_DIR/scripts/abort-task.sh" --repo "${parent_dir:-$(pwd)}" --task "$TASK_NAME" 2>/dev/null || true
@@ -565,14 +565,19 @@ launch_worker_ui() {
   esac
 }
 
-# Launch worker in dedicated visible terminal window/tab by default when display server is available
-: "${USE_GUI_TAB:=${AMASE_GUI_TAB:-1}}"
+# Launch worker in detached tmux by default; use GUI tab only if AMASE_GUI_TAB=1
+: "${USE_GUI_TAB:=0}"
 if [[ "${AMASE_GUI_TAB:-}" == "0" ]]; then
   USE_GUI_TAB=0
 fi
 if [[ "$USE_GUI_TAB" == "1" && -n "$TERMINAL_BIN" && -n "${DISPLAY:-${WAYLAND_DISPLAY:-}}" ]]; then
   echo "[+] Opening visible worker tab/window in $(basename "$TERMINAL_BIN")..."
   launch_worker_ui "$WORKTREE" "$OPENCODE_BIN" "$LOG_FILE" "$DONE_FILE" "$INITIAL_COMMIT_TIME" "$ORCHESTRATOR_DIR" "${UNIQUE_FLEET[@]}"
+elif [[ "${AMASE_GUI_TAB:-}" != "0" && "$BUILDER_VISIBLE_TAB" != "false" ]] && command -v tmux >/dev/null 2>&1; then
+  TMUX_SESSION="amase-$TASK_NAME"
+  tmux kill-session -t "$TMUX_SESSION" 2>/dev/null || true
+  echo "[+] Running worker in detached tmux session: $TMUX_SESSION (attach: tmux attach -t $TMUX_SESSION)"
+  tmux new-session -d -s "$TMUX_SESSION" -c "$WORKTREE" "$RUNNER_SCRIPT" "$WORKTREE" "$OPENCODE_BIN" "$LOG_FILE" "$DONE_FILE" "$INITIAL_COMMIT_TIME" "$ORCHESTRATOR_DIR" "${UNIQUE_FLEET[@]}"
 else
   echo "[+] Running worker in clean headless background (zero tab popups)..."
   "$RUNNER_SCRIPT" "$WORKTREE" "$OPENCODE_BIN" "$LOG_FILE" "$DONE_FILE" "$INITIAL_COMMIT_TIME" "$ORCHESTRATOR_DIR" "${UNIQUE_FLEET[@]}" > "$LOG_FILE" 2>&1 &

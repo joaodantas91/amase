@@ -1166,6 +1166,56 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             self.assertIn("Settled (1): TASK-01", res.stdout)
             self.assertIn("Failed  (0): none", res.stdout)
 
+    def test_dispatch_worker_defaults_to_detached_tmux(self):
+        dispatch_script = os.path.join(REPO_ROOT, "scripts", "dispatch-worker.sh")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            worktree = self._init_temp_worktree(tmpdir, "TASK-153")
+            mock_opencode = os.path.join(tmpdir, "mock-opencode")
+            with open(mock_opencode, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    "echo 'done' > work.txt\n"
+                    "git add work.txt && git commit -m 'feat(TASK-153): mock commit' >/dev/null 2>&1\n"
+                )
+            os.chmod(mock_opencode, 0o755)
+
+            tmux_args_log = os.path.join(tmpdir, "tmux-args.txt")
+            bin_dir = os.path.join(tmpdir, "bin")
+            os.makedirs(bin_dir, exist_ok=True)
+            mock_tmux = os.path.join(bin_dir, "tmux")
+            with open(mock_tmux, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    "if [[ \"$1\" == \"kill-session\" ]]; then exit 0; fi\n"
+                    f"printf '%s\\n' \"$@\" > {tmux_args_log!r}\n"
+                    "while [[ $# -gt 0 && \"$1\" != \"-c\" ]]; do shift; done\n"
+                    "shift 2\n"
+                    "exec \"$@\" >/dev/null 2>&1 &\n"
+                )
+            os.chmod(mock_tmux, 0o755)
+
+            env = os.environ.copy()
+            env.pop("AMASE_GUI_TAB", None)
+            env["DISPLAY"] = ":0"
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            env["OPENCODE_BIN"] = mock_opencode
+
+            res = subprocess.run(
+                ["bash", dispatch_script, worktree, "Implement TASK-153", "opencode/beam-free"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("detached tmux session: amase-TASK-153", res.stdout)
+
+            with open(tmux_args_log, "r", encoding="utf-8") as f:
+                tmux_args = f.read().splitlines()
+            self.assertEqual(tmux_args[:5], ["new-session", "-d", "-s", "amase-TASK-153", "-c"])
+            self.assertEqual(tmux_args[5], worktree)
+
 
 if __name__ == "__main__":
     unittest.main()
