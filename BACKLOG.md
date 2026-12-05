@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-01: Add validation & removal flag to scripts/pm.py with unit tests**
-  - **Goal:** Implement pre‑write validation that rejects empty or truncated `Criteria` strings and unbalanced quotes, add a `--remove TASK_ID` CLI option to delete pending tasks, and provide a passing unit test suite.
-  - **Files:** `scripts/pm.py`, `tests/test_pm.py`
-  - **Criteria:** `python -m unittest discover -s tests -p "test_pm.py"` exits with code 0.
-
 - [ ] **TASK-02: Add P0‑P3 priority, Depends parsing, cycle‑safe reorder_backlog helper, and tests**
   - **Goal:** Extend `scripts/archive_backlog.py` to recognize priority flags P0‑P3 and a `Depends:` field, implement a `reorder_backlog` helper that reorders entries respecting dependencies while detecting cycles, and provide a passing unit‑test suite in `tests/test_archive_backlog.py`.
   - **Files:** `scripts/archive_backlog.py`, `tests/test_archive_backlog.py`
