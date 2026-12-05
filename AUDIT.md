@@ -1,7 +1,6 @@
 Core invariants verified clean.
 
-- [INFO] `scripts/diagnose-failure.py`: Added `--skip-model-abort` flag parsing and early-exit guard when `signature == "MODEL_ABORT"`. No injection, permission, duplication, or validation issues observed.
-- [INFO] `scripts/dispatch-worker.sh`: Passed `--skip-model-abort` to `diagnose-failure.py` invocations with properly quoted arguments. No issues observed.
-t` to `diagnose-failure.py` invocations with properly quoted arguments. No issues observed. |
+- [INFO] `AUDIT.md:1-7`, `personas/reviewer.md:24-25`, `personas/scout.md:16-20`, `personas/sentinel.md:13-14`: Diff contains only markdown documentation/contract updates (`Priority`: `P3`, `Confidence`: `HIGH`). No security, injection, permission, duplication, or validation issues observed.
+`: `HIGH`). No security, injection, permission, duplication, or validation issues observed. |
 ```
 ---
