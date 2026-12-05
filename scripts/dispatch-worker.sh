@@ -434,10 +434,10 @@ echo "$TASK_PROMPT. CRITICAL: Work strictly inside current directory ($WORKTREE)
 
 HEADER_FILE="$WORKTREE/.amase-task-header.txt"
 TAB_TITLE_FILE="$WORKTREE/.amase-tab-title"
-python3 - "$WORKTREE/.amase-task-prompt.txt" "$HEADER_FILE" "$TAB_TITLE_FILE" "$TASK_NAME" <<'PYEOF'
-import re, sys
+python3 - "$WORKTREE/.amase-task-prompt.txt" "$HEADER_FILE" "$TAB_TITLE_FILE" "$TASK_NAME" "$WORKTREE/BACKLOG.md" <<'PYEOF'
+import os, re, sys
 
-prompt_path, header_path, tab_path, task_name = sys.argv[1:5]
+prompt_path, header_path, tab_path, task_name, backlog_path = sys.argv[1:6]
 with open(prompt_path, "r", encoding="utf-8", errors="replace") as f:
     raw = f.read()
 
@@ -451,6 +451,27 @@ def _clean_field(val: str) -> str:
 title_m = re.search(r"(?im)^(?:\s*[-*]\s*)?(?:\*\*)?Title:(?:\*\*)?\s*(.+)$", cleaned)
 goal_m = re.search(r"(?im)^(?:\s*[-*]\s*)?(?:\*\*)?Goal:(?:\*\*)?\s*(.+)$", cleaned)
 files_m = re.search(r"(?im)^(?:\s*[-*]\s*)?(?:\*\*)?Files:(?:\*\*)?\s*(.+)$", cleaned)
+
+backlog_goal = ""
+backlog_files = ""
+if os.path.isfile(backlog_path):
+    with open(backlog_path, "r", encoding="utf-8", errors="replace") as bf:
+        lines = bf.read().splitlines()
+    in_task = False
+    task_pat = re.compile(rf"^\s*-\s*\[[ xX]\]\s*(?:\*\*)?{re.escape(task_name)}\b", re.IGNORECASE)
+    for line in lines:
+        if task_pat.match(line):
+            in_task = True
+            continue
+        if in_task:
+            if re.match(r"^\s*-\s*\[[ xX]\]\s*", line) or re.match(r"^(?:#|---)", line):
+                break
+            gm = re.match(r"^\s*[-*]\s*(?:\*\*)?Goal:(?:\*\*)?\s*(.+)$", line, re.IGNORECASE)
+            if gm and not backlog_goal:
+                backlog_goal = _clean_field(gm.group(1))
+            fm = re.match(r"^\s*[-*]\s*(?:\*\*)?Files:(?:\*\*)?\s*(.+)$", line, re.IGNORECASE)
+            if fm and not backlog_files:
+                backlog_files = _clean_field(fm.group(1))
 
 title = _clean_field(title_m.group(1)) if title_m else ""
 if not title:
@@ -466,8 +487,15 @@ if not title:
         candidate = dup.group(2).strip()
     title = candidate or task_name
 
-goal = _clean_field(goal_m.group(1)) if goal_m else title
-files = _clean_field(files_m.group(1)) if files_m else "(not specified)"
+goal = _clean_field(goal_m.group(1)) if goal_m else backlog_goal
+files = _clean_field(files_m.group(1)) if files_m else backlog_files
+if not files:
+    found_paths = []
+    for tok in re.findall(r"(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+", cleaned):
+        if tok not in found_paths and not tok.startswith("http"):
+            found_paths.append(tok)
+    if found_paths:
+        files = ", ".join(found_paths)
 
 short_desc = title
 dup = re.match(r"^([A-Z]+-\d+):\s*(.+)$", short_desc)
@@ -477,8 +505,14 @@ if len(short_desc) > 42:
     short_desc = short_desc[:39].rstrip() + "..."
 tab_title = f"AMASE: {task_name} - {short_desc}" if short_desc and short_desc != task_name else f"AMASE: {task_name}"
 
+header_lines = [f"Title: {title}"]
+if goal and goal.lower() != title.lower():
+    header_lines.append(f"Goal:  {goal}")
+if files:
+    header_lines.append(f"Files: {files}")
+
 with open(header_path, "w", encoding="utf-8") as f:
-    f.write(f"Title: {title}\nGoal:  {goal}\nFiles: {files}\n")
+    f.write("\n".join(header_lines) + "\n")
 
 with open(tab_path, "w", encoding="utf-8") as f:
     f.write(tab_title)

@@ -908,16 +908,85 @@ class TestCliAndRoutingWiring(unittest.TestCase):
 
             with open(os.path.join(worktree, ".amase-task-header.txt"), "r", encoding="utf-8") as f:
                 header_lines = f.read().splitlines()
-            self.assertEqual(len(header_lines), 3, header_lines)
+            self.assertEqual(len(header_lines), 1, header_lines)
             self.assertEqual(
                 header_lines[0],
                 "Title: Very long task description that should be truncated cleanly in the terminal tab title",
             )
-            self.assertEqual(
-                header_lines[1],
-                "Goal:  Very long task description that should be truncated cleanly in the terminal tab title",
+
+    def test_dispatch_worker_extracts_goal_and_files_from_backlog_and_prompt_paths(self):
+        dispatch_script = os.path.join(REPO_ROOT, "scripts", "dispatch-worker.sh")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            worktree = self._init_temp_worktree(tmpdir, "TASK-998")
+            with open(os.path.join(worktree, "BACKLOG.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "- [ ] **TASK-998: Fix worker header**\n"
+                    "  - **Goal:** Extract real Goal and Files from BACKLOG.md.\n"
+                    "  - **Files:** `scripts/dispatch-worker.sh`, `tests/test_cli_wiring.py`\n"
+                )
+            mock_opencode = os.path.join(tmpdir, "mock-opencode")
+            with open(mock_opencode, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    "echo 'done' > work.txt\n"
+                    "git add work.txt && git commit -m 'feat(TASK-998): mock commit' >/dev/null 2>&1\n"
+                )
+            os.chmod(mock_opencode, 0o755)
+
+            env = os.environ.copy()
+            env["AMASE_GUI_TAB"] = "0"
+            env["OPENCODE_BIN"] = mock_opencode
+
+            prompt = (
+                "Read .amase-rules.md and implement task TASK-998: "
+                "**TASK-998: Fix worker header**. Verify all tests pass with exit code 0."
             )
-            self.assertEqual(header_lines[2], "Files: (not specified)")
+            res = subprocess.run(
+                ["bash", dispatch_script, worktree, prompt, "opencode/beam-free"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+            with open(os.path.join(worktree, ".amase-task-header.txt"), "r", encoding="utf-8") as f:
+                header_lines = f.read().splitlines()
+            self.assertEqual(
+                header_lines,
+                [
+                    "Title: Fix worker header",
+                    "Goal:  Extract real Goal and Files from BACKLOG.md.",
+                    "Files: scripts/dispatch-worker.sh, tests/test_cli_wiring.py",
+                ],
+            )
+
+            # Fallback to prompt file paths when BACKLOG.md has no entry for task
+            worktree2 = self._init_temp_worktree(os.path.join(tmpdir, "w2"), "TASK-997")
+            prompt2 = (
+                "Read .amase-rules.md and implement task TASK-997: "
+                "**TASK-997: Update scripts/foo.py and tests/test_foo.py**. "
+                "Verify all tests pass with exit code 0."
+            )
+            res2 = subprocess.run(
+                ["bash", dispatch_script, worktree2, prompt2, "opencode/beam-free"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(res2.returncode, 0, res2.stdout + res2.stderr)
+            with open(os.path.join(worktree2, ".amase-task-header.txt"), "r", encoding="utf-8") as f:
+                header_lines2 = f.read().splitlines()
+            self.assertEqual(
+                header_lines2,
+                [
+                    "Title: Update scripts/foo.py and tests/test_foo.py",
+                    "Files: scripts/foo.py, tests/test_foo.py",
+                ],
+            )
 
     def _setup_mock_amase_loop_env(self, tmpdir: str, tasks: list[str], fail_tasks: dict[str, str] | None = None):
         fail_tasks = fail_tasks or {}
