@@ -5,7 +5,7 @@ ORCHESTRATOR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
   echo "Usage: $0 --repo <path-to-repo> --task <task-id> [--test-cmd <cmd>] [--failure-output <text|file>] [--retry-count <n>] [--split-threshold <n>]"
-  echo "Example: $0 --repo /home/joao/dev/kandidat --task fill-button-action --test-cmd 'bunx vitest run'"
+  echo "Example: $0 --repo /path/to/repo --task fill-button-action --test-cmd 'bunx vitest run'"
   exit 1
 }
 
