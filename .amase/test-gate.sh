@@ -129,6 +129,13 @@ for script in amase scripts/*.sh scripts/*.py; do
 done
 echo "  ✓ All scripts are executable"
 
+# 3.1 Verify .agents/skills symlink to ../skills
+if [[ ! -L ".agents/skills" ]] || [[ "$(readlink .agents/skills)" != "../skills" ]] || [[ ! -d "skills" ]]; then
+  echo "[-] Error: .agents/skills must be a symlink to ../skills"
+  exit 1
+fi
+echo "  ✓ .agents/skills symlinked to ../skills"
+
 # 4. Dry-run generate-agent.sh to verify contract
 echo "[+] Testing generate-agent.sh dry-run..."
 OUTPUT=$(./scripts/generate-agent.sh --repo "$REPO_DIR" --role builder --task "dry-run-test")
