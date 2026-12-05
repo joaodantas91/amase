@@ -697,3 +697,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update `scripts/pm.py` to use a 1-line status and compact TOON/TSV lists for files and titles, with unit tests in `tests/test_pm.py`.
   - **Files:** `scripts/pm.py`, `tests/test_pm.py`
   - **Criteria:** `python3 -m unittest tests/test_pm.py`
+
+- [x] **TASK-143: Compact scout payload and strip deferred discovery items**
+  - **Goal:** Update `scripts/scout.py` to use compact TOON/TSV lists for commits and gaps and strip `[DEFERRED]` entries before slicing `.amase/discovery.md`, verified by `tests/test_pm.py`.
+  - **Files:** `scripts/scout.py`, `tests/test_pm.py`
+  - **Criteria:** `python3 -m unittest tests/test_pm.py`

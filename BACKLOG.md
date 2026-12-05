@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [x] **TASK-143: Compact scout payload and strip deferred discovery items**
-  - **Goal:** Update `scripts/scout.py` to use compact TOON/TSV lists for commits and gaps and strip `[DEFERRED]` entries before slicing `.amase/discovery.md`, verified by `tests/test_pm.py`.
-  - **Files:** `scripts/scout.py`, `tests/test_pm.py`
-  - **Criteria:** `python3 -m unittest tests/test_pm.py`
-
 - [ ] **TASK-144: Enforce reviewer cap and preserve nocompress tags**
   - **Goal:** Update `scripts/reviewer.py` to cap findings at `<=8` with compact output and add unit tests in `tests/test_reviewer.py`.
   - **Files:** `scripts/reviewer.py`, `tests/test_reviewer.py`
