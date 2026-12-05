@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-14: Negative-cache invalid model errors in quota manager**
-  - **Goal:** Update `scripts/quota_manager.py` to negative-cache invalid model errors and add unit tests in `tests/test_quota_manager.py`.
-  - **Files:** `scripts/quota_manager.py`, `tests/test_quota_manager.py`
-  - **Criteria:** `python3 -m py_compile scripts/quota_manager.py && python3 -m unittest tests/test_quota_manager.py` exits with code 0.
-
 - [ ] **TASK-15: Skip model abort logging during worker dispatch**
   - **Goal:** Update `scripts/dispatch-worker.sh` to skip `MODEL_ABORT` logging when handling invalid model errors.
   - **Files:** `scripts/dispatch-worker.sh`
