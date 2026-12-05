@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-17: Add finding filter, dedupe, cap, and apply gating to sentinel**
-  - **Goal:** Update `scripts/sentinel.py` to enforce deterministic `file:line` filtering, deduplication, a cap of 8 findings, report-only default, and `--apply` HIGH-confidence gating, with unit tests in `tests/test_sentinel.py`.
-  - **Files:** `scripts/sentinel.py`, `tests/test_sentinel.py`
-  - **Criteria:** `python3 -m py_compile scripts/sentinel.py && python3 -m unittest tests/test_sentinel.py` exits with code 0.
-
 - [ ] **TASK-18: Support Priority and Confidence scoring plus --apply backlog queueing in scout**
   - **Goal:** Update `scripts/scout.py` to parse and score `Priority` (`P0`-`P3`) and `Confidence` (`HIGH`/`MEDIUM`/`LOW`) on findings, default to report-only output, and queue eligible findings into `BACKLOG.md` when `--apply` is passed, with unit tests in `tests/test_scout.py`.
   - **Files:** `scripts/scout.py`, `tests/test_scout.py`
