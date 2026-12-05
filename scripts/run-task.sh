@@ -288,9 +288,64 @@ if [[ -n "$PREV_FAILURE_OUTPUT" ]]; then
 fi
 
 # Link or copy skills so child agents can access them directly
-mkdir -p "$WORKTREE_PATH/.agents/skills"
-cp -rn "$ORCHESTRATOR_DIR/skills/"* "$WORKTREE_PATH/.agents/skills/" 2>/dev/null || true
-echo "[+] Injected skills into worktree."
+IS_UI_TASK=false
+TASK_CONTEXT="$TASK_ID"
+if [[ -f "$TARGET_REPO/BACKLOG.md" ]]; then
+  BACKLOG_TASK_BLOCK=$(python3 - "$TARGET_REPO/BACKLOG.md" "$TASK_ID" << 'PYEOF'
+import re, sys
+backlog_path, task_id = sys.argv[1], sys.argv[2]
+try:
+    with open(backlog_path, "r", encoding="utf-8", errors="replace") as f:
+        lines = f.readlines()
+except Exception:
+    sys.exit(0)
+pat = re.compile(r"^\s*-\s+\[[ xX]\]\s+(?:\*\*)?" + re.escape(task_id) + r"(?:\b|:|\*\*)")
+collecting = False
+out = []
+for line in lines:
+    if pat.search(line):
+        collecting = True
+        out.append(line)
+        continue
+    if collecting:
+        if re.match(r"^\s*-\s+\[[ xX]\]\s+", line) or re.match(r"^#{1,6}\s+", line):
+            break
+        out.append(line)
+print("".join(out).strip())
+PYEOF
+)
+  if [[ -n "$BACKLOG_TASK_BLOCK" ]]; then
+    TASK_CONTEXT="$TASK_ID $BACKLOG_TASK_BLOCK"
+  fi
+fi
+
+if echo "$TASK_CONTEXT" | grep -qiE '\b(ui|ux|styles?|css|scss|html|tsx|jsx|svelte|vue|components?|buttons?|forms?|inputs?|popup|modals?|navbar|sidebar|layout|themes?|colors?)\b'; then
+  IS_UI_TASK=true
+fi
+
+INJECTED_SKILLS=0
+SKIPPED_UI_SKILL=false
+for skill_dir in "$ORCHESTRATOR_DIR/skills/"*; do
+  [[ -d "$skill_dir" ]] || continue
+  skill_name=$(basename "$skill_dir")
+  if [[ "$skill_name" == "ui-ux-pro-max" && "$IS_UI_TASK" != "true" ]]; then
+    SKIPPED_UI_SKILL=true
+    continue
+  fi
+  if [[ -e "$WORKTREE_PATH/skills/$skill_name" || -e "$WORKTREE_PATH/.agents/skills/$skill_name" ]]; then
+    continue
+  fi
+  mkdir -p "$WORKTREE_PATH/.agents/skills"
+  cp -rn "$skill_dir" "$WORKTREE_PATH/.agents/skills/" 2>/dev/null || true
+  INJECTED_SKILLS=$((INJECTED_SKILLS + 1))
+done
+if [[ "$INJECTED_SKILLS" -gt 0 ]]; then
+  echo "[+] Injected $INJECTED_SKILLS skill(s) into worktree (ui-ux-pro-max=${IS_UI_TASK})."
+elif [[ "$SKIPPED_UI_SKILL" == "true" ]]; then
+  echo "[+] Skills already present in worktree (skipped ui-ux-pro-max for non-UI task)."
+else
+  echo "[+] Skills already present in worktree; skipped duplicate injection."
+fi
 
 # 5. Export LiteLLM Gateway Endpoint for worker agents
 export OPENAI_BASE_URL="http://localhost:4000/v1"

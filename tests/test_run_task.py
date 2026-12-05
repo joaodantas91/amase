@@ -169,6 +169,90 @@ class TestRunTaskRetryAndSplit(unittest.TestCase):
             rules = f.read()
         self.assertIn("Test gate failed in worktree: AssertionError: expected 1 got 2", rules)
 
+    def test_non_ui_task_excludes_ui_ux_pro_max_skill(self):
+        with open(os.path.join(self.repo_dir, "BACKLOG.md"), "w", encoding="utf-8") as f:
+            f.write(
+                "# Backlog\n\n"
+                "- [ ] **TASK-95: Refactor database query builder**\n"
+                "  - **Goal:** Simplify SQL query builder helpers in scripts/db.py.\n"
+                "  - **Files:** `scripts/db.py`\n"
+                "  - **Criteria:** `python3 -m unittest`\n"
+            )
+        subprocess.run(["git", "add", "BACKLOG.md"], cwd=self.repo_dir, check=True)
+        subprocess.run(["git", "commit", "-m", "add backlog"], cwd=self.repo_dir, check=True, capture_output=True)
+
+        res = subprocess.run(
+            [RUN_TASK, "--repo", self.repo_dir, "--task", "TASK-95"],
+            env=self._env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+        wt_skills = os.path.join(self.repo_dir, ".worktrees", "TASK-95", ".agents", "skills")
+        self.assertTrue(os.path.isdir(os.path.join(wt_skills, "caveman")))
+        self.assertTrue(os.path.isdir(os.path.join(wt_skills, "ponytail")))
+        self.assertFalse(os.path.exists(os.path.join(wt_skills, "ui-ux-pro-max")))
+
+    def test_ui_task_from_backlog_or_id_includes_ui_ux_pro_max_skill(self):
+        with open(os.path.join(self.repo_dir, "BACKLOG.md"), "w", encoding="utf-8") as f:
+            f.write(
+                "# Backlog\n\n"
+                "- [ ] **TASK-94: Build login button component**\n"
+                "  - **Goal:** Add accessible button styles in `src/Button.tsx`.\n"
+                "  - **Files:** `src/Button.tsx`\n"
+                "  - **Criteria:** `npm test`\n"
+            )
+        subprocess.run(["git", "add", "BACKLOG.md"], cwd=self.repo_dir, check=True)
+        subprocess.run(["git", "commit", "-m", "add ui backlog"], cwd=self.repo_dir, check=True, capture_output=True)
+
+        res_backlog = subprocess.run(
+            [RUN_TASK, "--repo", self.repo_dir, "--task", "TASK-94"],
+            env=self._env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res_backlog.returncode, 0, res_backlog.stdout + res_backlog.stderr)
+        wt_skills_94 = os.path.join(self.repo_dir, ".worktrees", "TASK-94", ".agents", "skills")
+        self.assertTrue(os.path.isdir(os.path.join(wt_skills_94, "ui-ux-pro-max")))
+        self.assertTrue(os.path.isdir(os.path.join(wt_skills_94, "caveman")))
+
+        res_id = subprocess.run(
+            [RUN_TASK, "--repo", self.repo_dir, "--task", "TASK-UI-01"],
+            env=self._env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res_id.returncode, 0, res_id.stdout + res_id.stderr)
+        wt_skills_ui = os.path.join(self.repo_dir, ".worktrees", "TASK-UI-01", ".agents", "skills")
+        self.assertTrue(os.path.isdir(os.path.join(wt_skills_ui, "ui-ux-pro-max")))
+
+    def test_deduplicates_existing_worktree_skills_dir(self):
+        caveman_dir = os.path.join(self.repo_dir, "skills", "caveman")
+        os.makedirs(caveman_dir, exist_ok=True)
+        with open(os.path.join(caveman_dir, "SKILL.md"), "w", encoding="utf-8") as f:
+            f.write("# local caveman\n")
+        subprocess.run(["git", "add", "skills"], cwd=self.repo_dir, check=True)
+        subprocess.run(["git", "commit", "-m", "add local caveman skill"], cwd=self.repo_dir, check=True, capture_output=True)
+
+        res = subprocess.run(
+            [RUN_TASK, "--repo", self.repo_dir, "--task", "TASK-93"],
+            env=self._env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+        wt = os.path.join(self.repo_dir, ".worktrees", "TASK-93")
+        self.assertTrue(os.path.isfile(os.path.join(wt, "skills", "caveman", "SKILL.md")))
+        self.assertFalse(os.path.exists(os.path.join(wt, ".agents", "skills", "caveman")))
+        self.assertTrue(os.path.isdir(os.path.join(wt, ".agents", "skills", "ponytail")))
+        self.assertFalse(os.path.exists(os.path.join(wt, ".agents", "skills", "ui-ux-pro-max")))
+
 
 if __name__ == "__main__":
     unittest.main()
