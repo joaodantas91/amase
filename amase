@@ -45,6 +45,7 @@ CORE COMMANDS:
   amase abort <task_id> [dir]     Safely unmount worktree and prune task branch
   amase task [--dry-run] <goal>   Decompose objective via Project Manager and append to BACKLOG.md
   amase reorder [dir] [--dry-run] Reorder active BACKLOG.md tasks by priority and dependencies
+  amase defer <cmd> [options]     Manage DEFER-XX items in .amase/discovery.md (add|list|promote|check)
   amase release [mode] [options]  Bump version, promote CHANGELOG.md, commit, and tag (auto|patch|minor|major)
   amase config [options]          View or modify .amase/config.json settings
   amase stats [dir]               Show telemetry, token usage, cost ($0), and model stats
@@ -208,6 +209,11 @@ fi
 if [[ "${1:-}" == "scout" ]]; then
   shift
   exec "$SCRIPT_DIR/scripts/scout.py" "$@"
+fi
+
+if [[ "${1:-}" == "defer" ]]; then
+  shift
+  exec "$SCRIPT_DIR/scripts/defer.py" "$@"
 fi
 
 if [[ "${1:-}" == "abort" ]]; then

@@ -44,6 +44,7 @@ amase ./my-project                          # 5. Run the autonomous loop
 | `amase sentinel [dir] [options]` | Run Sentinel security audit against git diff (`--base`, `--dry-run`, `--apply`) |
 | `amase review [dir] [options]` | Run Reviewer code quality audit against git diff (`--base`, `--files`, `--json`) |
 | `amase scout [options]` | Run Scout discovery persona to propose `TASK-XX` slices (`--dry-run`, `--apply`) |
+| `amase defer <cmd> [options]` | Manage `DEFER-XX` items in `.amase/discovery.md` (`add`, `list`, `promote`, `check`) |
 | `amase parallel [dir] [opts]` | Dispatch non-conflicting tasks concurrently in parallel worktrees (`--dry-run`, `--max-parallel N`) |
 | `amase abort <task_id> [dir]` | Unmount worktree (`git worktree remove --force`), prune branch, and reset task state |
 | `amase release [mode] [options]` | Bump SemVer version, promote `CHANGELOG.md`, commit, and tag (`auto\|patch\|minor\|major`) |
@@ -74,6 +75,15 @@ amase ./my-project                          # 5. Run the autonomous loop
 | `--concurrency` / `--set-concurrency <mode>` | Show or set concurrency (`sequential` or `parallel`) |
 | `--model-tier` / `--set-tier <tier>` | Show or set model tier (`free` or `pro`) |
 | `--discovery` | Show discovery enabled status |
+
+### `amase defer` Subcommands
+
+| Subcommand | Description |
+|---|---|
+| `add <title> [--paths ...] [--reason ...]` | Add a `[DEFERRED]` `DEFER-XX` entry and blocked path globs to `.amase/discovery.md` |
+| `list [--all] [--json]` | List active deferred items (`--all` includes `[PROMOTED]`) |
+| `promote <DEFER-XX>` | Promote a deferred item to `[PROPOSED]` |
+| `check <path>` | Exit non-zero if `<path>` is blocked by `.amase/scope.md` or active `DEFER-XX` items |
 
 ---
 
