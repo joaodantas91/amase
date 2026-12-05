@@ -171,20 +171,97 @@ EOF
 # Inject AST symbol outline into the agent prompt
 AST_SCRIPT="$ORCHESTRATOR_DIR/scripts/outline-ast.py"
 if [[ -f "$AST_SCRIPT" ]]; then
-  FILTER_ARGS=()
+  FILTER_MODE=""
+  FILTER_VAL=""
   if [[ -n "$TASK_DESC" ]]; then
-    for word in stats telemetry sentinel scout settle abort dispatch; do
-      if echo "$TASK_DESC" | grep -qi "$word"; then
-        FILTER_ARGS=("--filter" "$word")
-        break
-      fi
-    done
+    IFS=$'\t' read -r FILTER_MODE FILTER_VAL < <(
+      python3 - "$TASK_DESC" "$REPO_PATH" <<'PY' 2>/dev/null || true
+import os, re, sys
+
+task_desc = sys.argv[1]
+repo_path = sys.argv[2]
+
+source_exts = (
+    "py|pyi|js|mjs|cjs|jsx|ts|tsx|mts|cts|go|rs|java|kt|kts|scala|"
+    "cs|swift|c|h|cc|cpp|cxx|hpp|m|mm|php|rb|sh|bash"
+)
+path_re = re.compile(
+    r"(?<![:/\w.-])"
+    r"((?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8}"
+    rf"|[A-Za-z0-9_.-]+\.(?:{source_exts}))"
+    r"(?![\w.-])"
+)
+paths = []
+seen = set()
+for m in path_re.finditer(task_desc):
+    p = m.group(1).lstrip("./")
+    if p and p not in seen:
+        seen.add(p)
+        paths.append(p)
+
+if paths:
+    print("target-files\t" + ",".join(paths))
+    sys.exit(0)
+
+cleaned = re.sub(r"\b[A-Z]+-\d+\b", " ", task_desc)
+stopwords = {
+    "the", "and", "for", "with", "from", "into", "that", "this", "when", "where",
+    "task", "fix", "add", "update", "implement", "refactor", "remove", "delete",
+    "create", "make", "use", "using", "via", "cap", "ast", "code", "file", "files",
+    "test", "tests", "unit", "line", "lines", "default", "empty", "fall", "back",
+    "instead", "only", "all", "new", "old", "check", "verify", "ensure", "run",
+    "dynamically", "dynamic", "filter", "filtering", "extract", "module", "stems",
+    "improve", "handle", "support", "based", "before", "after", "within", "without",
+}
+
+tokens = re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{2,}", cleaned)
+candidates = [t for t in tokens if t.lower() not in stopwords and not t.isdigit()]
+
+if not candidates:
+    sys.exit(0)
+
+repo_stems = set()
+skip_dirs = {".git", "node_modules", ".worktrees", "__pycache__", ".venv", "venv"}
+if os.path.isdir(repo_path):
+    for root, dirs, files in os.walk(repo_path):
+        dirs[:] = [d for d in dirs if d not in skip_dirs and not d.startswith(".")]
+        for f in files:
+            stem = os.path.splitext(f)[0].lower()
+            if stem:
+                repo_stems.add(stem)
+
+def rank(tok):
+    low = tok.lower()
+    in_repo = 1 if low in repo_stems else 0
+    has_sep = 1 if ("-" in tok or "_" in tok) else 0
+    return (in_repo, has_sep, len(tok))
+
+best = max(candidates, key=rank)
+print("filter\t" + best)
+PY
+    ) || true
   fi
 
+  FILTER_ARGS=()
+  if [[ "$FILTER_MODE" == "target-files" && -n "$FILTER_VAL" ]]; then
+    FILTER_ARGS=("--target-files" "$FILTER_VAL")
+  elif [[ "$FILTER_MODE" == "filter" && -n "$FILTER_VAL" ]]; then
+    FILTER_ARGS=("--filter" "$FILTER_VAL")
+  fi
+
+  AST_MAX_LINES=80
   if has_retro_sig "CONTEXT_BLOAT"; then
-    AST_OUTPUT=$(python3 "$AST_SCRIPT" "$REPO_PATH" --include-symbols-only "${FILTER_ARGS[@]}" 2>/dev/null | head -n 50) || true
-  else
-    AST_OUTPUT=$(python3 "$AST_SCRIPT" "$REPO_PATH" --include-symbols-only "${FILTER_ARGS[@]}" 2>/dev/null) || true
+    AST_MAX_LINES=50
+  fi
+
+  AST_OUTPUT=""
+  if [[ -d "$REPO_PATH" ]]; then
+    if [[ "${#FILTER_ARGS[@]}" -gt 0 ]]; then
+      AST_OUTPUT=$(cd "$REPO_PATH" && python3 "$AST_SCRIPT" . --include-symbols-only "${FILTER_ARGS[@]}" 2>/dev/null | head -n "$AST_MAX_LINES") || true
+    fi
+    if [[ -z "$AST_OUTPUT" ]]; then
+      AST_OUTPUT=$(cd "$REPO_PATH" && python3 "$AST_SCRIPT" . --include-symbols-only 2>/dev/null | head -n "$AST_MAX_LINES") || true
+    fi
   fi
   if [[ -n "$AST_OUTPUT" ]]; then
     echo ""

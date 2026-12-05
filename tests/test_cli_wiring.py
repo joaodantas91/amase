@@ -291,6 +291,92 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             self.assertIn("COMPILER_ERROR", res_local.stdout)
             self.assertNotIn("CONTEXT_BLOAT", res_local.stdout)
 
+    def test_generate_agent_dynamically_filters_ast_by_target_files_and_module_stem(self):
+        gen_script = os.path.join(REPO_ROOT, "scripts", "generate-agent.sh")
+        with tempfile.TemporaryDirectory() as repo_dir:
+            os.makedirs(os.path.join(repo_dir, ".amase"), exist_ok=True)
+            os.makedirs(os.path.join(repo_dir, "src"), exist_ok=True)
+            with open(os.path.join(repo_dir, ".amase", "scope.md"), "w") as f:
+                f.write("Allowed: src/\n")
+            for mod in ("alpha_mod", "beta_mod", "gamma_mod"):
+                with open(os.path.join(repo_dir, "src", f"{mod}.py"), "w") as f:
+                    f.write(f"def {mod}_fn():\n    return True\n")
+
+            # 1. File path in TASK_DESC -> --target-files
+            res_path = subprocess.run(
+                ["bash", gen_script, "--repo", repo_dir, "--role", "builder", "--task", "Update src/beta_mod.py"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_path.returncode, 0, res_path.stderr)
+            ast_path_section = res_path.stdout.split("## CODEBASE AST SYMBOL MAP", 1)[1].split("ACTIVE TASK TO IMPLEMENT:", 1)[0]
+            self.assertIn("beta_mod_fn", ast_path_section)
+            self.assertNotIn("alpha_mod_fn", ast_path_section)
+            self.assertNotIn("gamma_mod_fn", ast_path_section)
+
+            # 2. Module stem in TASK_DESC -> --filter
+            res_stem = subprocess.run(
+                ["bash", gen_script, "--repo", repo_dir, "--role", "builder", "--task", "Refactor gamma_mod handling"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_stem.returncode, 0, res_stem.stderr)
+            ast_stem_section = res_stem.stdout.split("## CODEBASE AST SYMBOL MAP", 1)[1].split("ACTIVE TASK TO IMPLEMENT:", 1)[0]
+            self.assertIn("gamma_mod_fn", ast_stem_section)
+            self.assertNotIn("alpha_mod_fn", ast_stem_section)
+            self.assertNotIn("beta_mod_fn", ast_stem_section)
+
+            # 3. Missing/non-matching target -> falls back to unfiltered AST
+            res_fallback = subprocess.run(
+                ["bash", gen_script, "--repo", repo_dir, "--role", "builder", "--task", "Update src/nonexistent_mod.py"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_fallback.returncode, 0, res_fallback.stderr)
+            ast_fallback_section = res_fallback.stdout.split("## CODEBASE AST SYMBOL MAP", 1)[1].split("ACTIVE TASK TO IMPLEMENT:", 1)[0]
+            self.assertIn("alpha_mod_fn", ast_fallback_section)
+            self.assertIn("beta_mod_fn", ast_fallback_section)
+            self.assertIn("gamma_mod_fn", ast_fallback_section)
+
+    def test_generate_agent_caps_ast_to_80_lines_by_default(self):
+        gen_script = os.path.join(REPO_ROOT, "scripts", "generate-agent.sh")
+        with tempfile.TemporaryDirectory() as repo_dir:
+            os.makedirs(os.path.join(repo_dir, ".amase"), exist_ok=True)
+            os.makedirs(os.path.join(repo_dir, "src"), exist_ok=True)
+            with open(os.path.join(repo_dir, ".amase", "scope.md"), "w") as f:
+                f.write("Allowed: src/\n")
+            with open(os.path.join(repo_dir, "src", "big_module.py"), "w") as f:
+                for i in range(120):
+                    f.write(f"def fn_{i:03d}():\n    return {i}\n")
+
+            res_default = subprocess.run(
+                ["bash", gen_script, "--repo", repo_dir, "--role", "builder", "--task", "TASK-147"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_default.returncode, 0, res_default.stderr)
+            ast_section = res_default.stdout.split("## CODEBASE AST SYMBOL MAP\n", 1)[1].split("\nACTIVE TASK TO IMPLEMENT:", 1)[0]
+            ast_lines = [line for line in ast_section.splitlines() if line.strip()]
+            self.assertEqual(len(ast_lines), 80)
+
+            # With CONTEXT_BLOAT retrospective, cap remains 50 lines
+            with open(os.path.join(repo_dir, ".amase", "retrospectives.jsonl"), "w") as f:
+                f.write('{"failure_signature": "CONTEXT_BLOAT"}\n')
+            res_bloat = subprocess.run(
+                ["bash", gen_script, "--repo", repo_dir, "--role", "builder", "--task", "TASK-147"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_bloat.returncode, 0, res_bloat.stderr)
+            ast_bloat_section = res_bloat.stdout.split("## CODEBASE AST SYMBOL MAP\n", 1)[1].split("\n## ADAPTIVE EXPERIENCE GUARDRAILS", 1)[0]
+            ast_bloat_lines = [line for line in ast_bloat_section.splitlines() if line.strip()]
+            self.assertEqual(len(ast_bloat_lines), 50)
+
     def test_init_project_writes_and_heals_agents_md_invariants(self):
         init_script = os.path.join(REPO_ROOT, "scripts", "init-project.sh")
         with tempfile.TemporaryDirectory() as tmpdir:
