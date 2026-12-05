@@ -195,6 +195,13 @@ if echo "$CHANGED_FILES" | grep -qE '(^|/)\.env$'; then
   exit 1
 fi
 
+if echo "$CHANGED_FILES" | grep -qE '(^|/)\.amase/failures/'; then
+  REASON="Forbidden runtime artifact committed: .amase/failures/ cannot be committed to git"
+  echo "[-] $REASON"
+  record_settlement_failure "FORBIDDEN_FILE" "$REASON"
+  exit 1
+fi
+
 echo "[+] Diff audit clean ($CHANGED_FILES)."
 
 # 3. Merge feature/<task_id> into main.

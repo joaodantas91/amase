@@ -163,6 +163,24 @@ class TestSettleTaskFailureReasons(unittest.TestCase):
         with open(reason_file, encoding="utf-8") as f:
             self.assertIn("Forbidden file changed: .amase/scope.md", f.read())
 
+    def test_forbidden_amase_failures_file_persists_concrete_reason(self):
+        wt = self._create_worktree("TASK-204")
+        failures_dir = os.path.join(wt, ".amase", "failures")
+        os.makedirs(failures_dir, exist_ok=True)
+        with open(os.path.join(failures_dir, "TASK-204.reason"), "w", encoding="utf-8") as f:
+            f.write("stale failure\n")
+        with open(os.path.join(wt, "app.py"), "w", encoding="utf-8") as f:
+            f.write("print('ok')\n")
+        subprocess.run(["git", "add", "."], cwd=wt, check=True)
+        subprocess.run(["git", "commit", "-m", "touch failures"], cwd=wt, check=True, capture_output=True)
+
+        res = self._run_settle("TASK-204")
+        self.assertNotEqual(res.returncode, 0)
+        reason_file = os.path.join(self.repo_dir, ".amase", "failures", "TASK-204.reason")
+        self.assertTrue(os.path.isfile(reason_file))
+        with open(reason_file, encoding="utf-8") as f:
+            self.assertIn(".amase/failures/", f.read())
+
 
 if __name__ == "__main__":
     unittest.main()
