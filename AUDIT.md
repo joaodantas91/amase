@@ -2,16 +2,12 @@
 
 | Severity | Description |
 |----------|-------------|
-| **[MEDIUM]** | **Path‑Traversal / Unvalidated File Access** – `reorder_backlog(backlog_path, …)` accepts an arbitrary string for `backlog_path` and directly passes it to `os.path.isfile` / `open`. If the caller supplies a relative path like `../../etc/passwd` the script will read files outside the intended backlog directory. Add validation that the path resolves within an allowed directory (e.g., using `os.path.realpath` and comparing to a whitelist root). |
-| **[LOW]** | **Missing I/O Exception Handling** – The `open(backlog_path, "r", encoding="utf-8")` call is not wrapped in a try/except block. I/O errors (permission denied, encoding errors, etc.) will raise uncaught exceptions and abort the script. Consider catching `OSError`/`IOError` and returning a structured error dict. |
-| **[LOW]** | **Potential Code Duplication** – Helper functions `_parse_priority` and `_parse_depends` replicate logic that may already exist in the shared `scripts.utils` (or similar) module used elsewhere in the repo for markdown task parsing. Verify whether those utilities exist; if so, replace the new helpers with the shared ones to avoid duplication (PONYTAIL Rung 2). |
-| **[INFO]** | **No Secrets or Credential Exposure** – The diff does not introduce any hard‑coded tokens, API keys, or other secrets. |
-| **[INFO]** | **No External Command / SQL / Template Injection** – All new code is pure Python string processing and data structures; there is no execution of shell commands, SQL statements, or template rendering that could be injected. |
-| **[INFO]** | **Prototype Pollution / Unsafe Object Manipulation** – The script only creates plain dictionaries and lists; it does not modify built‑in prototypes or use dynamic attribute injection. |
-| **[INFO]** | **Permission Scope** – The script only reads a single file; it does not request broader filesystem or network permissions. |
-| **[INFO]** | **Input / Schema Validation** – The new parsing functions perform regex‑based extraction and defaulting, which is sufficient for the expected markdown format. No additional schema validation is required at this layer. |
-
-*Core invariants verified clean aside from the noted medium‑severity path‑validation concern and low‑severity robustness improvements.*
-ed medium‑severity path‑validation concern and low‑severity robustness improvements.* |
+| **[MEDIUM]** | **Potential Path‑Traversal / Unvalidated Repository Path** – The new `amase reorder` command forwards a user‑supplied argument (`$1`) as `--repo` to `scripts/archive_backlog.py`. If `archive_backlog.py` uses this path to read or write files without canonicalisation, an attacker could supply a relative path such as `../../../../etc/passwd` and cause the script to operate outside the intended repository directory. Add real‑path validation (e.g., `os.path.realpath` and compare against an allowed root) inside the Python script or before invoking it. |
+| **[LOW]** | **Missing Input Validation / Sanitisation for `--repo` Argument** – The Bash wrapper does not check that the supplied repository argument is a valid directory, nor does it reject suspicious characters (e.g., null bytes, shell metacharacters). Even though the argument is quoted when passed to Python, downstream code may treat it as a file system path. Perform a `[[ -d "$1" ]]` check and reject or normalise invalid inputs. |
+| **[LOW]** | **Absence of Error Handling for the Exec Call** – `exec "$SCRIPT_DIR/scripts/archive_backlog.py" …` replaces the current shell process. If the Python script exits with a non‑zero status or raises an exception, the user receives no friendly error message and the original `amase` command line terminates abruptly. Consider invoking the script without `exec` and handling `$?` to surface a clear error. |
+| **[LOW]** | **Test Coverage Gap** – `tests/test_amase_reorder.py` is added but contains no test cases. Without assertions, regressions (e.g., missing validation, path‑traversal fixes) can go unnoticed. Implement unit tests that verify: (1) proper handling of valid repo paths, (2) rejection of malicious paths, and (3) graceful error reporting. |
+| **[INFO]** | **No Secrets or Credential Exposure** – The diff does not
+ror reporting. |
+| **[INFO]** | **No Secrets or Credential Exposure** – The diff does not |
 ```
 ---
