@@ -117,6 +117,27 @@ class TestStatus(unittest.TestCase):
             expected_version = f.read().strip()
         self.assertEqual(status.__version__, expected_version)
 
+    def test_check_fleet_summary_resolves_opencode_and_agy_dynamically(self):
+        from unittest.mock import patch
+
+        d = tempfile.mkdtemp(dir=self.temp_dir.name)
+        fake_opencode = os.path.join(d, "opencode")
+        fake_agy = os.path.join(d, "agy")
+        open(fake_opencode, "w").close()
+        open(fake_agy, "w").close()
+
+        with patch.object(status, "_resolve_bin", side_effect=lambda env, name, fb: fake_opencode if name == "opencode" else fake_agy), \
+             patch("urllib.request.urlopen", side_effect=Exception("offline")):
+            summary = status.check_fleet_summary(SCRIPTS_DIR)
+            self.assertIn("OpenCode (ready)", summary)
+            self.assertIn("AGY (ready)", summary)
+
+        with patch.object(status, "_resolve_bin", return_value=os.path.join(d, "missing")), \
+             patch("urllib.request.urlopen", side_effect=Exception("offline")):
+            summary = status.check_fleet_summary(SCRIPTS_DIR)
+            self.assertIn("OpenCode (fallback)", summary)
+            self.assertNotIn("AGY (ready)", summary)
+
 
 if __name__ == "__main__":
     unittest.main()

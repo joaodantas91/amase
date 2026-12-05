@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import urllib.request
 
+from fleet import _resolve_bin
+
 GREEN = "\033[92m"
 YELLOW = "\033[93m"
 CYAN = "\033[96m"
@@ -143,13 +145,16 @@ def check_fleet_summary(scripts_dir):
     indicators = []
 
     # OpenCode
-    opencode_bin = os.getenv("OPENCODE_BIN", "/home/joao/.bun/bin/opencode")
-    if not os.path.exists(opencode_bin):
-        opencode_bin = shutil.which("opencode") or ""
+    opencode_bin = _resolve_bin("OPENCODE_BIN", "opencode", "~/.bun/bin/opencode")
     if opencode_bin and os.path.exists(opencode_bin):
         indicators.append("OpenCode (ready)")
     else:
         indicators.append("OpenCode (fallback)")
+
+    # AGY
+    agy_bin = _resolve_bin("AGY_BIN", "agy", "~/.local/bin/agy")
+    if agy_bin and os.path.exists(agy_bin):
+        indicators.append("AGY (ready)")
 
     # Ollama
     try:
