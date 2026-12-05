@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Added
 - feat(TASK-132): print task description header in worker terminal
+- feat(TASK-133): completed by agy/gemini-4-hydrogen-medium
 
 ## [3.3.0] - 2026-12-05
 ### Added
