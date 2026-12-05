@@ -132,7 +132,7 @@ echo "  ✓ All scripts are executable"
 # 4. Dry-run generate-agent.sh to verify contract
 echo "[+] Testing generate-agent.sh dry-run..."
 OUTPUT=$(./scripts/generate-agent.sh --repo "$REPO_DIR" --role builder --task "dry-run-test")
-if [[ -z "$OUTPUT" ]] || ! echo "$OUTPUT" | grep -q "PROJECT SCOPE BOUNDARIES"; then
+if [[ -z "$OUTPUT" ]] || [[ "$OUTPUT" != *"PROJECT SCOPE BOUNDARIES"* ]]; then
   echo "[-] generate-agent.sh dry-run failed validation"
   exit 1
 fi

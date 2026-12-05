@@ -59,8 +59,6 @@ PERSONA_CONTENT=$(cat "$PERSONA_FILE" | python3 "$ORCHESTRATOR_DIR/scripts/prune
 
 cat <<EOF
 # AMASE Scoped Agent: $ROLE
-Timestamp: $(date -Iseconds)
-Target Project: $REPO_PATH
 
 ## PROJECT SCOPE BOUNDARIES (MANDATORY & ENFORCED):
 $SCOPE_CONTENT
@@ -70,17 +68,13 @@ $PERSONA_CONTENT
 
 EOF
 
-# Check centralized retrospective flight recorder for adaptive learned guardrails
-GLOBAL_RETRO="$HOME/.amase/retrospectives.jsonl"
+# Check local repo retrospective flight recorder for adaptive learned guardrails
 LOCAL_RETRO="$REPO_PATH/.amase/retrospectives.jsonl"
 ADAPTIVE_GUARDRAILS=()
 
 has_retro_sig() {
   local sig="$1"
-  if [[ -f "$GLOBAL_RETRO" ]] && grep -q "\"failure_signature\": \"$sig\"" "$GLOBAL_RETRO" 2>/dev/null; then
-    return 0
-  fi
-  if [[ -f "$LOCAL_RETRO" ]] && grep -q "\"failure_signature\": \"$sig\"" "$LOCAL_RETRO" 2>/dev/null; then
+  if [[ -f "$LOCAL_RETRO" ]] && grep -qE "\"failure_signature\"[[:space:]]*:[[:space:]]*\"$sig\"" "$LOCAL_RETRO" 2>/dev/null; then
     return 0
   fi
   return 1
@@ -101,6 +95,78 @@ fi
 if has_retro_sig "EMPTY_DIFF"; then
   ADAPTIVE_GUARDRAILS+=("- [ADAPTIVE GUARDRAIL: EMPTY DIFF DETECTED PREVIOUSLY] You MUST modify functional source files (e.g. in src/, lib/) or test files (tests/). Settlement gate strictly rejects commits modifying only governance or metadata files (.amase-*, .md).")
 fi
+
+MANIFEST_FILE=""
+if [[ -f "$REPO_PATH/package.json" ]]; then
+  MANIFEST_FILE="package.json"
+elif [[ -f "$REPO_PATH/Cargo.toml" ]]; then
+  MANIFEST_FILE="Cargo.toml"
+elif [[ -f "$REPO_PATH/pyproject.toml" ]]; then
+  MANIFEST_FILE="pyproject.toml"
+elif [[ -f "$REPO_PATH/requirements.txt" ]]; then
+  MANIFEST_FILE="requirements.txt"
+elif [[ -f "$REPO_PATH/go.mod" ]]; then
+  MANIFEST_FILE="go.mod"
+fi
+
+# Static role boundaries (prefix-cacheable)
+if [[ "$ROLE" == "builder" ]]; then
+  cat <<EOF
+## BUILDER BOUNDARIES:
+- ONLY: edit task-relevant source/test/prompt files (commits touching only .amase-*, BACKLOG.md, AUDIT.md fail settlement).
+- NEVER: modify ${MANIFEST_FILE:-dependency manifests}, add unapproved packages, or touch .amase/scope.md.
+- GATE: .amase/test-gate.sh exit 0 before commit; update all shared-type consumers.
+EOF
+elif [[ "$ROLE" == "pm" ]]; then
+  cat <<EOF
+## PROJECT MANAGER BOUNDARIES:
+- PERMISSIONS: Strictly Read-Only across application source and test files.
+- FORBIDDEN: NEVER modify source code, tests/, dependency manifests, or .amase/scope.md.
+- OUTPUT: Decompose objectives into 1-3 atomic, scope-compliant TASK-XX blocks for BACKLOG.md.
+- GATE: Ground every file target in real repository paths and include deterministic verification criteria.
+EOF
+elif [[ "$ROLE" == "scout" ]]; then
+  cat <<EOF
+## SCOUT BOUNDARIES:
+- PERMISSIONS: Strictly Read-Only across the codebase.
+- FORBIDDEN: NEVER write, modify, or commit code in application source or tests/.
+- OUTPUT: Write only structured proposals to .amase/discovery.md.
+- GATE: Every discovered vertical slice must verify compliance with .amase/scope.md.
+EOF
+elif [[ "$ROLE" == "sentinel" ]]; then
+  cat <<EOF
+## SENTINEL BOUNDARIES:
+- PERMISSIONS: Strictly Read-Only on git diffs (git diff HEAD~1..HEAD).
+- FORBIDDEN: NEVER modify application code.
+- OUTPUT: Write vulnerability & invariant audits to AUDIT.md.
+EOF
+elif [[ "$ROLE" == "designer" ]]; then
+  cat <<EOF
+## DESIGNER BOUNDARIES:
+- PERMISSIONS: Strictly Read-Only across application source and test files.
+- FORBIDDEN: NEVER modify application code or .amase/scope.md.
+- OUTPUT: Produce structured UX findings and ergonomic TASK-UI-XX specs aligned with project tokens when present.
+EOF
+elif [[ "$ROLE" == "reviewer" ]]; then
+  cat <<EOF
+## REVIEWER BOUNDARIES:
+- PERMISSIONS: Review completed branch changes against quality, type-safety, and token invariants.
+- GATE: Reject trivial/cosmetic tests and unapproved dependency creep; verify .amase/test-gate.sh passes.
+EOF
+elif [[ "$ROLE" == "coordinator" ]]; then
+  cat <<EOF
+## COORDINATOR BOUNDARIES:
+- PERMISSIONS: Supervise via amase CLI (amase status, amase task, amase config, amase run).
+- FORBIDDEN: NEVER directly edit source files, tests/, or .amase/scope.md.
+EOF
+fi
+
+# Dynamic context sections (after static prefix for LLM prefix cache reuse)
+cat <<EOF
+
+Timestamp: $(date -Iseconds)
+Target Project: $REPO_PATH
+EOF
 
 # Inject AST symbol outline into the agent prompt
 AST_SCRIPT="$ORCHESTRATOR_DIR/scripts/outline-ast.py"
@@ -135,21 +201,7 @@ if [[ "${#ADAPTIVE_GUARDRAILS[@]}" -gt 0 ]]; then
   done
 fi
 
-MANIFEST_FILE=""
-if [[ -f "$REPO_PATH/package.json" ]]; then
-  MANIFEST_FILE="package.json"
-elif [[ -f "$REPO_PATH/Cargo.toml" ]]; then
-  MANIFEST_FILE="Cargo.toml"
-elif [[ -f "$REPO_PATH/pyproject.toml" ]]; then
-  MANIFEST_FILE="pyproject.toml"
-elif [[ -f "$REPO_PATH/requirements.txt" ]]; then
-  MANIFEST_FILE="requirements.txt"
-elif [[ -f "$REPO_PATH/go.mod" ]]; then
-  MANIFEST_FILE="go.mod"
-fi
-
 # UI Design System & Token Context Injection for UI tasks
-UI_CONTEXT=""
 if [[ "$ROLE" == "builder" ]] && echo "$TASK_DESC" | grep -qiE "ui|ux|style|css|svelte|vue|component|button|form|input|popup|options|modal|bar|layout|theme|color"; then
   TOKEN_FILE=""
   for candidate in "$REPO_PATH/src/styles/tokens.css" "$REPO_PATH/styles/tokens.css" "$REPO_PATH/src/tokens.css" "$REPO_PATH/src/styles/variables.css" "$REPO_PATH/styles/variables.css"; do
@@ -159,84 +211,34 @@ if [[ "$ROLE" == "builder" ]] && echo "$TASK_DESC" | grep -qiE "ui|ux|style|css|
     fi
   done
 
-  UI_CONTEXT="## DESIGN SYSTEM & UI INVARIANTS (MANDATORY):
+  echo ""
+  cat <<EOF
+## DESIGN SYSTEM & UI INVARIANTS (MANDATORY):
 - ACTIVE UI TASK: You are modifying user interface elements.
 - ZERO RAW HEX COLORS: Never hardcode raw hex colors (#fff, #1e293b, etc.) or arbitrary pixel margins in markup.
 - MINIMUM CLICK TARGET: All interactive buttons and inputs must have at least 44x44px touch targets.
-- RESPONSIVE LAYOUT: Never introduce horizontal viewport overflows or overlapping controls."
+- RESPONSIVE LAYOUT: Never introduce horizontal viewport overflows or overlapping controls.
+EOF
 
   if [[ -n "$TOKEN_FILE" ]]; then
     TOKEN_EXCERPT=$(grep -E '^\s*--' "$TOKEN_FILE" 2>/dev/null | head -n 30 || true)
     if [[ -n "$TOKEN_EXCERPT" ]]; then
-      UI_CONTEXT="${UI_CONTEXT}
-- STANDARD CSS VARIABLES (from $(basename "$TOKEN_FILE")):
-${TOKEN_EXCERPT}"
+      echo "- STANDARD CSS VARIABLES (from $(basename "$TOKEN_FILE")):"
+      printf '%s\n' "$TOKEN_EXCERPT"
     fi
   fi
 fi
 
 if [[ "$ROLE" == "builder" ]]; then
   cat <<EOF
-## BUILDER BOUNDARIES & FORBIDDEN ACTIONS:
-- ALLOWED: Edit source and test files relevant to the active task.
-- MANDATORY FUNCTIONAL EDITS: You MUST edit actual source files or test files to implement the task. Commits modifying only governance/metadata files (.amase-*, .md) are rejected by settlement.
-- MANDATORY EXHAUSTIVENESS: If you expand or modify shared types, unions, or enums, search and update ALL files across the repository that use them (switch statements, record mappings, type matches).
-- FORBIDDEN: NEVER modify dependency manifests (${MANIFEST_FILE:-project dependencies}) or add unapproved external packages without instruction.
-- FORBIDDEN: NEVER touch .amase/scope.md.
-- EXIT GATE: All tests in .amase/test-gate.sh must pass with exit code 0 before committing.
-
-${UI_CONTEXT}
 
 ACTIVE TASK TO IMPLEMENT:
 $TASK_DESC
 EOF
-elif [[ "$ROLE" == "pm" ]]; then
+elif [[ "$ROLE" == "pm" ]] && [[ -n "$TASK_DESC" ]]; then
   cat <<EOF
-## PROJECT MANAGER BOUNDARIES:
-- PERMISSIONS: Strictly Read-Only across application source and test files.
-- FORBIDDEN: NEVER modify source code, tests/, dependency manifests, or .amase/scope.md.
-- OUTPUT: Decompose objectives into 1-3 atomic, scope-compliant TASK-XX blocks for BACKLOG.md.
-- GATE: Ground every file target in real repository paths and include deterministic verification criteria.
-EOF
-  if [[ -n "$TASK_DESC" ]]; then
-    cat <<EOF
 
 ACTIVE OBJECTIVE TO DECOMPOSE:
 $TASK_DESC
-EOF
-  fi
-elif [[ "$ROLE" == "scout" ]]; then
-  cat <<EOF
-## SCOUT BOUNDARIES:
-- PERMISSIONS: Strictly Read-Only across the codebase.
-- FORBIDDEN: NEVER write, modify, or commit code in application source or tests/.
-- OUTPUT: Write only structured proposals to .amase/discovery.md.
-- GATE: Every discovered vertical slice must verify compliance with .amase/scope.md.
-EOF
-elif [[ "$ROLE" == "sentinel" ]]; then
-  cat <<EOF
-## SENTINEL BOUNDARIES:
-- PERMISSIONS: Strictly Read-Only on git diffs (git diff HEAD~1..HEAD).
-- FORBIDDEN: NEVER modify application code.
-- OUTPUT: Write vulnerability & invariant audits to AUDIT.md.
-EOF
-elif [[ "$ROLE" == "designer" ]]; then
-  cat <<EOF
-## DESIGNER BOUNDARIES:
-- PERMISSIONS: Strictly Read-Only across application source and test files.
-- FORBIDDEN: NEVER modify application code or .amase/scope.md.
-- OUTPUT: Produce structured UX findings and ergonomic TASK-UI-XX specs aligned with project tokens when present.
-EOF
-elif [[ "$ROLE" == "reviewer" ]]; then
-  cat <<EOF
-## REVIEWER BOUNDARIES:
-- PERMISSIONS: Review completed branch changes against quality, type-safety, and token invariants.
-- GATE: Reject trivial/cosmetic tests and unapproved dependency creep; verify .amase/test-gate.sh passes.
-EOF
-elif [[ "$ROLE" == "coordinator" ]]; then
-  cat <<EOF
-## COORDINATOR BOUNDARIES:
-- PERMISSIONS: Supervise via amase CLI (amase status, amase task, amase config, amase run).
-- FORBIDDEN: NEVER directly edit source files, tests/, or .amase/scope.md.
 EOF
 fi

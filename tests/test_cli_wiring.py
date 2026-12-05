@@ -198,6 +198,99 @@ class TestCliAndRoutingWiring(unittest.TestCase):
                 self.assertIn("PROJECT SCOPE BOUNDARIES", res.stdout)
                 self.assertIn(expected_section, res.stdout)
 
+    def test_generate_agent_prefix_cache_ordering_and_compact_dsl(self):
+        gen_script = os.path.join(REPO_ROOT, "scripts", "generate-agent.sh")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os.makedirs(os.path.join(tmpdir, ".amase"), exist_ok=True)
+            with open(os.path.join(tmpdir, ".amase", "scope.md"), "w") as f:
+                f.write("Allowed: scripts/\n")
+
+            res1 = subprocess.run(
+                ["bash", gen_script, "--repo", tmpdir, "--role", "builder", "--task", "TASK-A"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            res2 = subprocess.run(
+                ["bash", gen_script, "--repo", tmpdir, "--role", "builder", "--task", "TASK-B"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res1.returncode, 0, res1.stderr)
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+
+            out1 = res1.stdout
+            out2 = res2.stdout
+
+            # Static prefix must precede dynamic sections
+            scope_idx = out1.index("## PROJECT SCOPE BOUNDARIES")
+            role_idx = out1.index("## ROLE DIRECTIVES (builder):")
+            bounds_idx = out1.index("## BUILDER BOUNDARIES:")
+            ts_idx = out1.index("Timestamp:")
+            target_idx = out1.index("Target Project:")
+            task_idx = out1.index("ACTIVE TASK TO IMPLEMENT:")
+
+            self.assertLess(scope_idx, role_idx)
+            self.assertLess(role_idx, bounds_idx)
+            self.assertLess(bounds_idx, ts_idx)
+            self.assertLess(ts_idx, target_idx)
+            self.assertLess(target_idx, task_idx)
+
+            # Prefix up to Timestamp: must be byte-identical across different tasks
+            self.assertEqual(out1[:ts_idx], out2[: out2.index("Timestamp:")])
+
+            # Compact DSL preserves ONLY/NEVER/paths without verbose duplicates
+            bounds_section = out1[bounds_idx:ts_idx]
+            self.assertIn("ONLY:", bounds_section)
+            self.assertIn("NEVER:", bounds_section)
+            self.assertIn(".amase/scope.md", bounds_section)
+            self.assertIn(".amase/test-gate.sh", bounds_section)
+            self.assertNotIn("MANDATORY EXHAUSTIVENESS:", bounds_section)
+            self.assertNotIn("MANDATORY FUNCTIONAL EDITS:", bounds_section)
+
+    def test_generate_agent_adaptive_guardrails_scoped_to_local_retrospectives(self):
+        gen_script = os.path.join(REPO_ROOT, "scripts", "generate-agent.sh")
+        with tempfile.TemporaryDirectory() as home_dir, tempfile.TemporaryDirectory() as repo_dir:
+            os.makedirs(os.path.join(home_dir, ".amase"), exist_ok=True)
+            with open(os.path.join(home_dir, ".amase", "retrospectives.jsonl"), "w") as f:
+                f.write('{"failure_signature": "CONTEXT_BLOAT"}\n')
+                f.write('{"failure_signature": "COMPILER_ERROR"}\n')
+
+            os.makedirs(os.path.join(repo_dir, ".amase"), exist_ok=True)
+            with open(os.path.join(repo_dir, ".amase", "scope.md"), "w") as f:
+                f.write("Allowed: scripts/\n")
+
+            env = os.environ.copy()
+            env["HOME"] = home_dir
+
+            # Global retrospectives alone must NOT trigger adaptive guardrails
+            res_no_local = subprocess.run(
+                ["bash", gen_script, "--repo", repo_dir, "--role", "builder", "--task", "TASK-138"],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(res_no_local.returncode, 0, res_no_local.stderr)
+            self.assertNotIn("ADAPTIVE EXPERIENCE GUARDRAILS", res_no_local.stdout)
+
+            # Local repo retrospectives.jsonl triggers only matching local signatures
+            with open(os.path.join(repo_dir, ".amase", "retrospectives.jsonl"), "w") as f:
+                f.write('{"failure_signature": "COMPILER_ERROR"}\n')
+
+            res_local = subprocess.run(
+                ["bash", gen_script, "--repo", repo_dir, "--role", "builder", "--task", "TASK-138"],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(res_local.returncode, 0, res_local.stderr)
+            self.assertIn("ADAPTIVE EXPERIENCE GUARDRAILS", res_local.stdout)
+            self.assertIn("COMPILER_ERROR", res_local.stdout)
+            self.assertNotIn("CONTEXT_BLOAT", res_local.stdout)
+
     def test_init_project_writes_and_heals_agents_md_invariants(self):
         init_script = os.path.join(REPO_ROOT, "scripts", "init-project.sh")
         with tempfile.TemporaryDirectory() as tmpdir:
