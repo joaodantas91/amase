@@ -595,22 +595,6 @@ emit_run_summary_and_notify() {
     done
   fi
   echo "=========================================================="
-
-  if command -v notify-send >/dev/null 2>&1; then
-    local urgency="normal"
-    local notify_title="AMASE Completed: $(basename "$TARGET_DIR")"
-    local notify_body="Settled: $settled_count ($settled_display) | Failed: $failed_count (${elapsed_secs}s)"
-    if [[ "$run_status" != "COMPLETED" ]]; then
-      urgency="critical"
-      notify_title="AMASE Halted: $(basename "$TARGET_DIR")"
-      if [[ $failed_count -gt 0 ]]; then
-        notify_body="Settled: $settled_count | Failed: ${FAILED_TASKS[0]}"
-      elif [[ -n "$exit_note" ]]; then
-        notify_body="Settled: $settled_count | $exit_note"
-      fi
-    fi
-    notify-send -u "$urgency" "$notify_title" "$notify_body" >/dev/null 2>&1 || true
-  fi
 }
 
 echo "=========================================================="

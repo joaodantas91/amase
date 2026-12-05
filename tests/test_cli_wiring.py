@@ -1089,7 +1089,7 @@ class TestCliAndRoutingWiring(unittest.TestCase):
         os.chmod(mock_notify, 0o755)
         return runner_amase, project_dir, bin_dir, notify_log
 
-    def test_amase_run_prints_summary_and_triggers_notify_send_on_completion(self):
+    def test_amase_run_prints_summary_without_notify_send_on_completion(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             runner_amase, project_dir, bin_dir, notify_log = self._setup_mock_amase_loop_env(
                 tmpdir, ["TASK-01", "TASK-02"]
@@ -1110,14 +1110,9 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             self.assertIn("Settled (2): TASK-01, TASK-02", res.stdout)
             self.assertIn("Failed  (0): none", res.stdout)
 
-            self.assertTrue(os.path.exists(notify_log))
-            with open(notify_log, "r", encoding="utf-8") as f:
-                notify_lines = f.read().splitlines()
-            self.assertEqual(notify_lines[0:2], ["-u", "normal"])
-            self.assertIn("AMASE Completed: project", notify_lines[2])
-            self.assertIn("Settled: 2 (TASK-01, TASK-02) | Failed: 0", notify_lines[3])
+            self.assertFalse(os.path.exists(notify_log))
 
-    def test_amase_run_prints_summary_with_failure_reason_and_notify_send_on_halt(self):
+    def test_amase_run_prints_summary_with_failure_reason_without_notify_send_on_halt(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             runner_amase, project_dir, bin_dir, notify_log = self._setup_mock_amase_loop_env(
                 tmpdir,
@@ -1141,12 +1136,7 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             self.assertIn("Failed  (1):", res.stdout)
             self.assertIn("TASK-02: TEST_GATE_FAILED_UNIT_TEST", res.stdout)
 
-            self.assertTrue(os.path.exists(notify_log))
-            with open(notify_log, "r", encoding="utf-8") as f:
-                notify_lines = f.read().splitlines()
-            self.assertEqual(notify_lines[0:2], ["-u", "critical"])
-            self.assertIn("AMASE Halted: project", notify_lines[2])
-            self.assertEqual(notify_lines[3], "Settled: 1 | Failed: TASK-02: TEST_GATE_FAILED_UNIT_TEST")
+            self.assertFalse(os.path.exists(notify_log))
 
     def test_amase_run_succeeds_when_notify_send_is_not_installed(self):
         with tempfile.TemporaryDirectory() as tmpdir:
