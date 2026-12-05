@@ -29,3 +29,9 @@ Staging area for discovered orchestrator improvements, features, and token-savin
   - **Scope Check:** ALLOWED (`scripts/`)
   - **Goal:** Provide child agents with a 50-line symbol map instead of making them read 10 full files, cutting token usage by 80%.
   - **Status:** Needs Triage
+
+## Deferred Items
+
+- [DEFERRED] **DEFER-01: GitHub Actions CI & Releases tab automation**
+  - **Paths:** `.github/workflows/**`
+  - **Reason:** Not needed while solo; enable when external PRs or public releases are wanted
