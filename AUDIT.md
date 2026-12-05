@@ -2,17 +2,14 @@
 
 | Severity | Description |
 |----------|-------------|
-| **[MEDIUM]** | **Unvalidated `--remove` task‑ID argument** – The CLI (outside this diff) still forwards the raw `TASK_ID` supplied to `scripts/pm.py` without any format check. If downstream code interpolates this value into a shell command, SQL query, or template, an attacker could achieve command/SQL/template injection. Add strict validation (e.g., numeric ID or whitelist regex) before using the argument. |
-| **[LOW]** | **Potential command injection via `Criteria` field** – `validate_task_block` only checks for truncated strings (`...`, `…`, `\`, `&&`, `||`, `|`). It does **not** reject or escape other dangerous shell metacharacters (e.g., `;`, `` ` ``, `$()`, `>`, `<`). If the generated “Criteria” is later executed by a subprocess, an attacker could inject arbitrary commands. Extend validation to either whitelist safe patterns or safely pass the criteria to a subprocess (e.g., via `subprocess.run(..., shell=False)`). |
-| **[LOW]** | **Path‑traversal risk in `Files` entries** – The new file‑count guard limits the number of files but does **not** verify that each file path is confined to the allowed repository root. A malicious user could specify `../../../../etc/passwd` and cause downstream file‑system operations to escape the project sandbox. Add canonicalisation (`realpath`) and root‑prefix checks for every file listed. |
+| **[MEDIUM]** | **Unvalidated CLI arguments** – The newly added flags `--failure-output`, `--retry-count`, and `--split-threshold` are accepted verbatim (`"$2"` is stored directly) with **no format or type validation**. If these values are later interpolated into shell commands, file paths, or numeric contexts, they could enable command injection, uncontrolled resource consumption, or logic errors. Implement strict validation (e.g., numeric regex for counts, whitelist of allowed file‑path patterns for `--failure-output`). |
+| **[LOW]** | **Path‑traversal risk via `--failure-output`** – The argument is intended to specify where failure logs are written, but the script does not canonicalise or restrict the path. An attacker could supply `../../../../etc/passwd` (or similar) and cause the script to write outside the intended repository sandbox. Apply `realpath` and ensure the target resides under `$TARGET_REPO/.amase/failures`. |
+| **[LOW]** | **Missing numeric bounds for `--retry-count` / `--split-threshold`** – Without upper‑limit checks, a malicious caller could request an extremely large retry count or split threshold, leading to denial‑of‑service (excessive loops, resource exhaustion). Enforce reasonable caps (e.g., `0 < RETRY_COUNT ≤ 10`). |
 | **[INFO]** | **No hard‑coded secrets, tokens, or credential exposure** – The diff does not introduce any literal secrets. |
-| **[INFO]** | **No duplicate helper utilities detected** – The added validation logic is new and does not duplicate existing helpers in shared modules. |
-| **[INFO]** | **Test coverage gap** – Existing unit tests do not cover the new `Files`‑count validation nor the tightened prompt wording. Add tests for (1) rejecting >2 files, (2) rejecting unsafe `Criteria` strings, and (3) proper handling of malformed `--remove` IDs. |
-
-**Remediation Summary**
-
-1. **CLI argument validation** – Implement a whitelist regex (e.g., `^TASK-\d{2}$`) for the `--remove` flag before passing to `pm.py`.  
-2. **Secure Criteria handling** – Either (a) enforce a strict whitelist of allowed characters/patterns, or (b) execute criteria via a non‑shell subprocess with arguments
-ed characters/patterns, or (b) execute criteria via a non‑shell subprocess with arguments |
+| **[INFO]** | **No prototype pollution or unsafe object manipulation** – The changes are confined to a Bash script; prototype pollution is not applicable. |
+| **[INFO]** | **No permission escalation or broadened scope** – The script continues to run with the same user privileges; no new file‑system or network permissions are requested. |
+| **[INFO]** |
+ser privileges; no new file‑system or network permissions are requested. |
+| **[INFO]** | |
 ```
 ---
