@@ -120,12 +120,106 @@ def _assign_task_id(block_text: str, new_id: str) -> str:
     return "\n".join(lines)
 
 
+def _has_unbalanced_quotes(text: str) -> str | None:
+    """Return a reason string if text contains unbalanced quotes or backticks."""
+    cleaned_double = text.replace('\\"', "")
+    if cleaned_double.count('"') % 2 != 0:
+        return 'unbalanced double quote (")'
+    if text.count("`") % 2 != 0:
+        return "unbalanced backtick (`)"
+    # Ignore intra-word apostrophes (e.g. don't, user's) when checking single quotes.
+    single_stripped = re.sub(r"(?<=[A-Za-z0-9])'(?=[A-Za-z0-9])", "", text)
+    if single_stripped.count("'") % 2 != 0:
+        return "unbalanced single quote (')"
+    return None
+
+
+def validate_task_block(block_text: str) -> tuple[bool, str]:
+    """Validate a TASK-XX markdown block for balanced quotes and complete Criteria."""
+    if not block_text or not block_text.strip():
+        return False, "empty task block"
+
+    quote_err = _has_unbalanced_quotes(block_text)
+    if quote_err:
+        return False, quote_err
+
+    criteria_match = re.search(
+        r"^\s*-\s*\*\*Criteria:\*\*\s*(.*)$", block_text, flags=re.MULTILINE
+    )
+    if not criteria_match:
+        return False, "missing Criteria field"
+
+    criteria = criteria_match.group(1).strip()
+    if not criteria:
+        return False, "empty Criteria string"
+
+    if criteria.endswith(("...", "…", "\\", "&&", "||", "|")):
+        return False, "truncated Criteria string"
+
+    return True, ""
+
+
+def validate_task_blocks(blocks_text: str) -> tuple[bool, str]:
+    """Validate all TASK-XX blocks in a markdown string before writing."""
+    blocks = scout.extract_task_blocks(blocks_text or "")
+    if not blocks:
+        return False, "no valid TASK-XX blocks found"
+    for block in blocks:
+        ok, reason = validate_task_block(block["text"])
+        if not ok:
+            return False, f"{block['id']}: {reason}"
+    return True, ""
+
+
+def remove_pending_task(
+    backlog_path: str, task_id: str, dry_run: bool = False
+) -> tuple[bool, str]:
+    """Delete a pending TASK-XX block from backlog_path; refuse completed or missing tasks."""
+    norm_id = task_id.strip().upper()
+    if re.fullmatch(r"\d+", norm_id):
+        norm_id = f"TASK-{norm_id}"
+    if not norm_id:
+        return False, "empty TASK_ID"
+
+    if not os.path.isfile(backlog_path):
+        return False, f"Backlog file not found: {backlog_path}"
+
+    with open(backlog_path, "r") as f:
+        lines = f.read().splitlines(keepends=True)
+
+    pending_pat = re.compile(rf"^- \[ \] \*\*{re.escape(norm_id)}(?::|\*\*|\s)")
+    done_pat = re.compile(rf"^- \[[xX]\] \*\*{re.escape(norm_id)}(?::|\*\*|\s)")
+
+    start = None
+    for idx, line in enumerate(lines):
+        if pending_pat.match(line):
+            start = idx
+            break
+        if done_pat.match(line):
+            return False, f"Task {norm_id} is already completed and cannot be removed."
+
+    if start is None:
+        return False, f"Pending task {norm_id} not found in {backlog_path}."
+
+    end = start + 1
+    while end < len(lines) and (lines[end].startswith("  ") or lines[end].startswith("\t")):
+        end += 1
+    if end < len(lines) and lines[end].strip() == "":
+        end += 1
+
+    if not dry_run:
+        with open(backlog_path, "w") as f:
+            f.write("".join(lines[:start] + lines[end:]))
+
+    return True, f"Removed pending task {norm_id}."
+
+
 def sanitize_decomposed_tasks(
     raw_output: str,
     backlog_text: str = "",
     max_tasks: int = 3,
 ) -> list[str]:
-    """Filter, deduplicate against backlog, normalize IDs, and cap at 1-3 task blocks."""
+    """Filter, validate, deduplicate against backlog, normalize IDs, and cap at 1-3 task blocks."""
     blocks = scout.extract_task_blocks(raw_output or "")
     existing_ids = scout.extract_task_ids(backlog_text)
     existing_titles = scout.extract_all_backlog_titles(backlog_text)
@@ -134,6 +228,9 @@ def sanitize_decomposed_tasks(
 
     accepted: list[str] = []
     for block in blocks:
+        is_valid, _ = validate_task_block(block["text"])
+        if not is_valid:
+            continue
         if scout.is_duplicate_title(block["title"], existing_titles):
             continue
 
@@ -247,6 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scope", default=None, help="Path to .amase/scope.md")
     parser.add_argument("--status", default="", help="Project status summary text or file path")
     parser.add_argument("--append", action="store_true", help="Append decomposed tasks to --backlog")
+    parser.add_argument("--remove", metavar="TASK_ID", help="Remove a pending task by TASK_ID from --backlog")
     parser.add_argument("--dry-run", action="store_true", help="Preview formatted TASK-XX block without LLM call or file writes")
     args = parser.parse_args(argv)
 
@@ -255,8 +353,16 @@ def main(argv: list[str] | None = None) -> int:
     scope_path = args.scope or os.path.join(repo_dir, ".amase", "scope.md")
     objective = (args.objective or args.positional_objective or "").strip()
 
+    if args.remove:
+        ok, msg = remove_pending_task(backlog_path, args.remove, dry_run=args.dry_run)
+        if not ok:
+            sys.stderr.write(f"Error: {msg}\n")
+            return 1
+        print(msg)
+        return 0
+
     if not objective and not args.dry_run:
-        sys.stderr.write("Error: --objective is required unless --dry-run is specified.\n")
+        sys.stderr.write("Error: --objective is required unless --dry-run or --remove is specified.\n")
         return 2
 
     if args.dry_run:
@@ -282,6 +388,10 @@ def main(argv: list[str] | None = None) -> int:
 
     print(output)
     if args.append and backlog_path:
+        is_valid, reason = validate_task_blocks(output)
+        if not is_valid:
+            sys.stderr.write(f"Error: pre-write validation failed: {reason}\n")
+            return 1
         with open(backlog_path, "a") as f:
             f.write(f"\n{output}\n")
     return 0

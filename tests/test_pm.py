@@ -142,7 +142,7 @@ class TestProjectManager(unittest.TestCase):
             capture_output=True, text=True, check=False,
         )
         self.assertEqual(help_res.returncode, 0)
-        for flag in ("--objective", "--backlog", "--scope", "--status", "--dry-run"):
+        for flag in ("--objective", "--backlog", "--scope", "--status", "--remove", "--dry-run"):
             self.assertIn(flag, help_res.stdout)
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -167,6 +167,129 @@ class TestProjectManager(unittest.TestCase):
             # Dry-run must not mutate BACKLOG.md
             with open(backlog_path, "r") as f:
                 self.assertEqual(f.read(), "- [x] **TASK-41: Existing task**\n")
+
+    def test_validate_task_block_rejects_empty_truncated_and_unbalanced_quotes(self):
+        valid_block = textwrap.dedent("""
+        - [ ] **TASK-10: Add PM validation**
+          - **Goal:** Don't allow broken user's tasks into backlog.
+          - **Files:** scripts/pm.py, tests/test_pm.py
+          - **Criteria:** python3 -m unittest discover -s tests -p "test_pm.py"
+        """).strip()
+        ok, reason = pm.validate_task_block(valid_block)
+        self.assertTrue(ok, msg=reason)
+
+        invalid_cases = [
+            ("empty Criteria", "- [ ] **TASK-10: T**\n  - **Goal:** G\n  - **Criteria:**   "),
+            ("missing Criteria", "- [ ] **TASK-10: T**\n  - **Goal:** G\n  - **Files:** a.py"),
+            ("truncated ellipsis", "- [ ] **TASK-10: T**\n  - **Criteria:** python3 -m unittest ..."),
+            ("truncated unicode ellipsis", "- [ ] **TASK-10: T**\n  - **Criteria:** pytest tests/…"),
+            ("truncated trailing operator", "- [ ] **TASK-10: T**\n  - **Criteria:** pytest &&"),
+            ("unbalanced double quote", '- [ ] **TASK-10: T**\n  - **Criteria:** python3 -m unittest -p "test_pm.py'),
+            ("unbalanced single quote", "- [ ] **TASK-10: T**\n  - **Criteria:** python3 -c 'print(1)"),
+            ("unbalanced backtick", "- [ ] **TASK-10: T**\n  - **Criteria:** `pytest tests/test_pm.py"),
+        ]
+        for label, block in invalid_cases:
+            with self.subTest(label=label):
+                ok, reason = pm.validate_task_block(block)
+                self.assertFalse(ok)
+                self.assertTrue(reason)
+
+    def test_sanitize_filters_invalid_and_append_blocks_invalid_pre_write(self):
+        raw_output = textwrap.dedent("""
+        - [ ] **TASK-02: Truncated Task**
+          - **Goal:** Should be dropped.
+          - **Files:** scripts/pm.py
+          - **Criteria:** python3 -m unittest ...
+
+        - [ ] **TASK-03: Unbalanced Quote Task**
+          - **Goal:** Should also be dropped.
+          - **Files:** scripts/pm.py
+          - **Criteria:** python3 -m unittest -p "test_pm.py
+
+        - [ ] **TASK-04: Valid Task**
+          - **Goal:** Should be kept.
+          - **Files:** scripts/pm.py
+          - **Criteria:** python3 -m unittest tests/test_pm.py
+        """).strip()
+        tasks = pm.sanitize_decomposed_tasks(raw_output, backlog_text="- [x] **TASK-01: Init**\n")
+        self.assertEqual(len(tasks), 1)
+        self.assertIn("**TASK-04: Valid Task**", tasks[0])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+            original = "- [x] **TASK-01: Init**\n"
+            with open(backlog_path, "w") as f:
+                f.write(original)
+
+            bad_output = "- [ ] **TASK-02: Bad**\n  - **Criteria:** pytest..."
+            with patch("pm.decompose_objective", return_value=bad_output):
+                rc = pm.main(["--objective", "Bad task", "--backlog", backlog_path, "--append"])
+            self.assertEqual(rc, 1)
+            with open(backlog_path, "r") as f:
+                self.assertEqual(f.read(), original)
+
+    def test_remove_pending_task_cli_and_guards(self):
+        pm_script = os.path.join(SCRIPTS_DIR, "pm.py")
+        initial_backlog = textwrap.dedent("""\
+        # Backlog
+
+        - [x] **TASK-01: Completed task**
+          - **Goal:** Already done.
+          - **Files:** scripts/pm.py
+          - **Criteria:** exit 0
+
+        - [ ] **TASK-02: Pending task to remove**
+          - **Goal:** Remove this one.
+          - **Files:** scripts/pm.py
+          - **Criteria:** exit 0
+
+        - [ ] **TASK-03: Remaining pending task**
+          - **Goal:** Keep this one.
+          - **Files:** tests/test_pm.py
+          - **Criteria:** exit 0
+        """)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+            with open(backlog_path, "w") as f:
+                f.write(initial_backlog)
+
+            # Dry-run should succeed without modifying file
+            dry_res = subprocess.run(
+                [sys.executable, pm_script, "--backlog", backlog_path, "--remove", "TASK-02", "--dry-run"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(dry_res.returncode, 0)
+            with open(backlog_path, "r") as f:
+                self.assertIn("TASK-02: Pending task to remove", f.read())
+
+            # Remove pending TASK-02
+            rm_res = subprocess.run(
+                [sys.executable, pm_script, "--backlog", backlog_path, "--remove", "TASK-02"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(rm_res.returncode, 0)
+            with open(backlog_path, "r") as f:
+                updated = f.read()
+            self.assertNotIn("TASK-02", updated)
+            self.assertIn("TASK-01: Completed task", updated)
+            self.assertIn("TASK-03: Remaining pending task", updated)
+
+            # Refuse removing completed TASK-01
+            done_res = subprocess.run(
+                [sys.executable, pm_script, "--backlog", backlog_path, "--remove", "TASK-01"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(done_res.returncode, 0)
+            with open(backlog_path, "r") as f:
+                self.assertIn("TASK-01: Completed task", f.read())
+
+            # Fail when TASK-99 does not exist
+            missing_res = subprocess.run(
+                [sys.executable, pm_script, "--backlog", backlog_path, "--remove", "TASK-99"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(missing_res.returncode, 0)
 
 
 if __name__ == "__main__":
