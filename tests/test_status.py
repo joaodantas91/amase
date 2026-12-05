@@ -112,7 +112,10 @@ class TestStatus(unittest.TestCase):
         self.assertEqual(status.get_version(d), "2.2.0")
 
     def test_module_version_defined(self):
-        self.assertEqual(status.__version__, "2.2.0")
+        repo_root = os.path.dirname(SCRIPTS_DIR)
+        with open(os.path.join(repo_root, "VERSION"), "r", encoding="utf-8") as f:
+            expected_version = f.read().strip()
+        self.assertEqual(status.__version__, expected_version)
 
 
 if __name__ == "__main__":

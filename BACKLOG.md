@@ -7,7 +7,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-01: Add MIT LICENSE and reviewer README rule**
+- [x] **TASK-01: Add MIT LICENSE and reviewer README rule**
   - **Goal:** Create a standard MIT `LICENSE` file and add a concise README sync check rule to `personas/reviewer.md` while keeping it under 3KB.
   - **Files:** `LICENSE`, `personas/reviewer.md`
   - **Criteria:** `test -f LICENSE && [ $(wc -c < personas/reviewer.md) -lt 3072 ] && .amase/test-gate.sh`

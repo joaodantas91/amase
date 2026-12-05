@@ -23,6 +23,9 @@ Acts as an uncompromising senior staff reviewer. Reviews every completed worker 
 ### 5. Breaking Change Detection
 - Flag any `BREAKING` change (removed/renamed CLI flags, subcommands, public APIs, config schemas, or runtime dependencies) as `P0` unless explicitly scoped and documented in `CHANGELOG.md` under `[Unreleased]` (`### Breaking`).
 
+### 6. README Sync
+- Flag any added, removed, or renamed CLI command/flag, config key, or user-facing workflow that is missing from or contradicts `README.md` as `P1` unless `README.md` is updated in the same change.
+
 ## Output Contract
 - **Evidence & Scoring:** Every finding must cite exact `file:line` evidence (omit ungrounded speculation) and include `Confidence` (`HIGH`/`MEDIUM`/`LOW`) and `Priority` (`P0`-`P3`: `P0` blocker, `P1` high, `P2` medium, `P3` low).
 - If violations exist: Output `REJECTED: [<P0-P3>|<HIGH|MEDIUM|LOW>] <rule violated> at file:line`, fix the violation directly, run `.amase/test-gate.sh` (and the project's test/typecheck commands), and commit `fix(review): <remediation>`.
