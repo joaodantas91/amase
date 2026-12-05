@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [x] **TASK-141: Trim verbose examples from caveman and ponytail skills**
-  - **Goal:** Remove verbose example blocks from `skills/caveman/SKILL.md` and `skills/ponytail/SKILL.md` while preserving all core rules, NEVER constraints, and path references.
-  - **Files:** `skills/caveman/SKILL.md`, `skills/ponytail/SKILL.md`
-  - **Criteria:** `python3 -m unittest discover -s tests`
-
 - [ ] **TASK-142: Compact pm and scout payloads with TOON/TSV lists**
   - **Goal:** Update `scripts/pm.py` to use a 1-line status and compact TOON/TSV lists for files and titles, with unit tests in `tests/test_pm.py`.
   - **Files:** `scripts/pm.py`, `tests/test_pm.py`
