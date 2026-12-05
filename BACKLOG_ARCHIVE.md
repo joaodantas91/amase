@@ -672,3 +672,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update the diff audit in `scripts/settle-task.sh` to reject any `.amase/failures/` path as a forbidden runtime artifact and add unit test coverage in `tests/test_settle_task.py`.
   - **Files:** `scripts/settle-task.sh`, `tests/test_settle_task.py`
   - **Criteria:** `python3 -m unittest tests/test_settle_task.py`
+
+- [x] **TASK-138: Optimize generate-agent prefix cache and DSL boundaries**
+  - **Goal:** Move static scope and persona directives before dynamic Timestamp/Target Project/AST/Task sections in `scripts/generate-agent.sh`, deduplicate repeated BUILDER BOUNDARIES rules into a compact DSL preserving NEVER/ONLY/paths, and scope adaptive guardrails to local repo `retrospectives.jsonl` with unit tests.
+  - **Files:** `scripts/generate-agent.sh`, `tests/test_cli_wiring.py`
+  - **Criteria:** `python3 -m unittest tests/test_cli_wiring.py`

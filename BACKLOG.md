@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-138: Optimize generate-agent prefix cache and DSL boundaries**
-  - **Goal:** Move static scope and persona directives before dynamic Timestamp/Target Project/AST/Task sections in `scripts/generate-agent.sh`, deduplicate repeated BUILDER BOUNDARIES rules into a compact DSL preserving NEVER/ONLY/paths, and scope adaptive guardrails to local repo `retrospectives.jsonl` with unit tests.
-  - **Files:** `scripts/generate-agent.sh`, `tests/test_cli_wiring.py`
-  - **Criteria:** `python3 -m unittest tests/test_cli_wiring.py`
-
 - [ ] **TASK-139: Gate ui-ux-pro-max skill and deduplicate worktree skills**
   - **Goal:** Update `scripts/run-task.sh` so `ui-ux-pro-max` is only copied into worktrees on UI tasks and avoid duplicating both `skills/` and `.agents/skills/`, with unit tests in `tests/test_run_task.py`.
   - **Files:** `scripts/run-task.sh`, `tests/test_run_task.py`
