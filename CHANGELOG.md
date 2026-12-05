@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - chore(TASK-157): update example paths in run-task.sh and settle-task.sh
 - test(TASK-158): add unittest coverage for CLI wiring
 
+### Added
+- feat(TASK-159): load ~/.amase/fleet.yaml with config/fleet.yaml fallback
+
 ## [3.8.0] - 2026-12-05
 ### Added
 - feat(TASK-153): completed by agy/gemini-4-hydrogen-low
