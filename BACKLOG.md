@@ -7,7 +7,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-19: Build standalone reviewer module and unit suite**
+- [x] **TASK-19: Build standalone reviewer module and unit suite**
   - **Goal:** Create `scripts/reviewer.py` using `personas/reviewer.md` to audit repository files and diffs for code smells and bugs, with unit tests in `tests/test_reviewer.py`.
   - **Files:** `scripts/reviewer.py`, `tests/test_reviewer.py`, `personas/reviewer.md`
   - **Criteria:** `python3 -m py_compile scripts/reviewer.py && python3 -m unittest tests/test_reviewer.py` exits with code 0.
