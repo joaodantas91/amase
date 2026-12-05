@@ -300,21 +300,22 @@ def build_discovery_prompt(
             + "\n"
         )
 
+    import pm
+
     gaps = find_test_gaps(files)
     test_gaps_section = ""
-    if gaps:
+    gaps_toon = pm.format_toon_list("gaps", gaps)
+    if gaps_toon:
         test_gaps_section = (
             "\nPOTENTIAL TEST COVERAGE GAPS (Source modules without matching test files):\n"
-            + "\n".join(f"- {g}" for g in gaps)
-            + "\n"
+            f"{gaps_toon}\n"
         )
 
     commits = get_recent_commits(repo_dir=repo_dir, limit=8)
     commits_section = ""
-    if commits:
-        commits_section = "\nRECENT COMMITS:\n" + "\n".join(f"- {c}" for c in commits) + "\n"
-
-    import pm
+    commits_toon = pm.format_toon_list("commits", commits)
+    if commits_toon:
+        commits_section = f"\nRECENT COMMITS:\n{commits_toon}\n"
 
     backlog_slice = backlog[-1200:] if len(backlog) > 1200 else backlog
     next_num = pm.next_task_number(

@@ -688,6 +688,46 @@ class TestProjectManager(unittest.TestCase):
         self.assertNotIn("- scripts/pm.py", prompt)
         self.assertNotIn("- Bootstrap CLI", prompt)
 
+    def test_scout_payload_compacts_commits_gaps_and_strips_deferred_before_slicing(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            amase_dir = os.path.join(tmpdir, ".amase")
+            os.makedirs(amase_dir, exist_ok=True)
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+            discovery_path = os.path.join(amase_dir, "discovery.md")
+
+            with open(backlog_path, "w", encoding="utf-8") as f:
+                f.write("- [x] **TASK-10: Bootstrap CLI**\n")
+
+            long_reason = "deferred detail " * 90  # >1200 chars before active proposal
+            with open(discovery_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Discovery\n\n"
+                    "## Deferred Items\n"
+                    "- [DEFERRED] **DEFER-01: Huge deferred block**\n"
+                    "  - **Paths:** `scripts/deferred_only.py`\n"
+                    f"  - **Reason:** {long_reason}\n\n"
+                    "## Active Proposals\n"
+                    "- [PROPOSED] **Keep active proposal**\n"
+                )
+
+            with patch("pm.scout.list_repo_files", return_value=["scripts/alpha.py", "scripts/beta.py", "tests/test_alpha.py"]), \
+                 patch("pm.scout.get_recent_commits", return_value=["abc1234 feat: one", "def5678 fix: two"]):
+                prompt, _ = pm.scout.build_discovery_prompt(
+                    None,
+                    backlog_path,
+                    discovery_path=discovery_path,
+                    repo_dir=tmpdir,
+                )
+
+        self.assertIn("commits[2]: abc1234 feat: one\tdef5678 fix: two", prompt)
+        self.assertNotIn("- abc1234 feat: one", prompt)
+        gaps_section = prompt.split("POTENTIAL TEST COVERAGE GAPS", 1)[1].split("ALREADY COMPLETED FEATURES", 1)[0]
+        self.assertIn("gaps[1]: scripts/beta.py", gaps_section)
+        self.assertNotIn("- scripts/beta.py", gaps_section)
+        self.assertIn("[PROPOSED] **Keep active proposal**", prompt)
+        self.assertNotIn("DEFER-01", prompt)
+        self.assertNotIn("Huge deferred block", prompt)
+
 
 if __name__ == "__main__":
     unittest.main()
