@@ -495,6 +495,12 @@ class TestCliAndRoutingWiring(unittest.TestCase):
         ):
             self.assertIn(token, readme, f"README.md missing {token}")
 
+    def test_readme_line_count_under_limit(self):
+        readme_path = os.path.join(REPO_ROOT, "README.md")
+        with open(readme_path, "r") as f:
+            line_count = sum(1 for _ in f)
+        self.assertLessEqual(line_count, 220, f"README.md has {line_count} lines, expected <= 220")
+
 
 if __name__ == "__main__":
     unittest.main()
