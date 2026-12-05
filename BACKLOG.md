@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-04: Forward `amase task --remove` flag to `scripts/pm.py` with CLI wiring test**
-  - **Goal:** Update `amase` to forward the `task --remove` flag to `scripts/pm.py` and add a unit test verifying the CLI wiring in `tests/test_cli_wiring.py`.
-  - **Files:** `amase`, `tests/test_cli_wiring.py`
-  - **Criteria:** `python3 -m unittest discover -s tests -p "test_cli_wiring.py"` exits with code 0.
-
 - [ ] **TASK-05: Enforce max 2 files atomicity guard and remove max_tasks=3 cap in scripts/pm.py**
   - **Goal:** Update `scripts/pm.py` to enforce a maximum of 2 files per task for weak-AI atomicity and remove the `max_tasks=3` cap, with unit tests covering both behaviors in `tests/test_pm.py`.
   - **Files:** `scripts/pm.py`, `tests/test_pm.py`
