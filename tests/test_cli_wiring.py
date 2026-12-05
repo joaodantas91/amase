@@ -474,6 +474,7 @@ class TestCliAndRoutingWiring(unittest.TestCase):
 
         for token in (
             "amase release",
+            "amase defer",
             "--no-release",
             "--headless",
             "--no-gui",
@@ -485,6 +486,111 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             "## License",
         ):
             self.assertIn(token, readme, f"README.md missing {token}")
+
+    def test_amase_help_documents_defer_subcommand(self):
+        res = subprocess.run(
+            [AMASE_BIN, "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        defer_lines = [line for line in res.stdout.splitlines() if "amase defer" in line]
+        self.assertTrue(defer_lines, "amase --help missing defer command documentation")
+        self.assertIn("DEFER-XX", defer_lines[0])
+
+    def test_amase_defer_subcommand_routes_to_defer_py(self):
+        help_res = subprocess.run(
+            [AMASE_BIN, "defer", "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(help_res.returncode, 0, help_res.stderr)
+        self.assertIn("Manage DEFER-XX items", help_res.stdout)
+        for subcmd in ("add", "list", "promote", "check"):
+            self.assertIn(subcmd, help_res.stdout)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os.makedirs(os.path.join(tmpdir, ".amase"), exist_ok=True)
+            with open(os.path.join(tmpdir, ".amase", "scope.md"), "w") as f:
+                f.write("Allowed: scripts/\n")
+
+            list_empty = subprocess.run(
+                [AMASE_BIN, "defer", "list", "--repo", tmpdir],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(list_empty.returncode, 0, list_empty.stderr)
+            self.assertIn("No deferred items.", list_empty.stdout)
+
+            add_res = subprocess.run(
+                [
+                    AMASE_BIN,
+                    "defer",
+                    "add",
+                    "Defer billing",
+                    "--paths",
+                    "src/billing/",
+                    "--reason",
+                    "Out of scope",
+                    "--repo",
+                    tmpdir,
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(add_res.returncode, 0, add_res.stderr)
+            self.assertIn("Added DEFER-01: Defer billing", add_res.stdout)
+
+            list_json = subprocess.run(
+                [AMASE_BIN, "defer", "list", "--json", "--repo", tmpdir],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(list_json.returncode, 0, list_json.stderr)
+            items = json.loads(list_json.stdout)
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0]["id"], "DEFER-01")
+
+            blocked_res = subprocess.run(
+                [AMASE_BIN, "defer", "check", "src/billing/invoice.py", "--repo", tmpdir],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(blocked_res.returncode, 1)
+            self.assertIn("BLOCKED: src/billing/invoice.py", blocked_res.stdout)
+
+            allowed_res = subprocess.run(
+                [AMASE_BIN, "defer", "check", "scripts/app.py", "--repo", tmpdir],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(allowed_res.returncode, 0, allowed_res.stderr)
+            self.assertIn("ALLOWED: scripts/app.py", allowed_res.stdout)
+
+            promote_res = subprocess.run(
+                [AMASE_BIN, "defer", "promote", "DEFER-01", "--repo", tmpdir],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(promote_res.returncode, 0, promote_res.stderr)
+            self.assertIn("Promoted DEFER-01: Defer billing -> [PROPOSED]", promote_res.stdout)
+
+            unblocked_res = subprocess.run(
+                [AMASE_BIN, "defer", "check", "src/billing/invoice.py", "--repo", tmpdir],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(unblocked_res.returncode, 0, unblocked_res.stderr)
+            self.assertIn("ALLOWED: src/billing/invoice.py", unblocked_res.stdout)
 
     def test_readme_line_count_under_limit(self):
         readme_path = os.path.join(REPO_ROOT, "README.md")
