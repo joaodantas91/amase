@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -730,6 +731,194 @@ class TestCliAndRoutingWiring(unittest.TestCase):
                 "Goal:  Very long task description that should be truncated cleanly in the terminal tab title",
             )
             self.assertEqual(header_lines[2], "Files: (not specified)")
+
+    def _setup_mock_amase_loop_env(self, tmpdir: str, tasks: list[str], fail_tasks: dict[str, str] | None = None):
+        fail_tasks = fail_tasks or {}
+        runner_dir = os.path.join(tmpdir, "runner")
+        scripts_dir = os.path.join(runner_dir, "scripts")
+        os.makedirs(scripts_dir, exist_ok=True)
+        runner_amase = os.path.join(runner_dir, "amase")
+        shutil.copy2(AMASE_BIN, runner_amase)
+        os.chmod(runner_amase, 0o755)
+
+        with open(os.path.join(scripts_dir, "run-task.sh"), "w", encoding="utf-8") as f:
+            f.write(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "REPO=\"\"; TASK=\"\"\n"
+                "while [[ $# -gt 0 ]]; do\n"
+                "  case \"$1\" in\n"
+                "    --repo) REPO=\"$2\"; shift 2 ;;\n"
+                "    --task) TASK=\"$2\"; shift 2 ;;\n"
+                "    --failure-output|--retry-count) shift 2 ;;\n"
+                "    *) shift ;;\n"
+                "  esac\n"
+                "done\n"
+                "mkdir -p \"$REPO/.worktrees/$TASK\"\n"
+            )
+        with open(os.path.join(scripts_dir, "dispatch-worker.sh"), "w", encoding="utf-8") as f:
+            f.write("#!/usr/bin/env bash\nexit 0\n")
+        with open(os.path.join(scripts_dir, "abort-task.sh"), "w", encoding="utf-8") as f:
+            f.write("#!/usr/bin/env bash\nexit 0\n")
+
+        fail_cases = "\n".join(
+            f"  {tid}) REASON={reason!r} ;;" for tid, reason in fail_tasks.items()
+        )
+        with open(os.path.join(scripts_dir, "settle-task.sh"), "w", encoding="utf-8") as f:
+            f.write(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "REPO=\"\"; TASK=\"\"\n"
+                "while [[ $# -gt 0 ]]; do\n"
+                "  case \"$1\" in\n"
+                "    --repo) REPO=\"$2\"; shift 2 ;;\n"
+                "    --task) TASK=\"$2\"; shift 2 ;;\n"
+                "    *) shift ;;\n"
+                "  esac\n"
+                "done\n"
+                "REASON=\"\"\n"
+                "case \"$TASK\" in\n"
+                f"{fail_cases}\n"
+                "esac\n"
+                "if [[ -n \"$REASON\" ]]; then\n"
+                "  mkdir -p \"$REPO/.amase/failures\"\n"
+                "  printf '%s\\n' \"$REASON\" > \"$REPO/.amase/failures/$TASK.reason\"\n"
+                "  exit 1\n"
+                "fi\n"
+                "python3 -c \"import pathlib, sys; p = pathlib.Path(sys.argv[1]); "
+                "p.write_text(p.read_text().replace(f'- [ ] **{sys.argv[2]}:', f'- [x] **{sys.argv[2]}:'))\" "
+                "\"$REPO/BACKLOG.md\" \"$TASK\"\n"
+            )
+
+        for name in ("run-task.sh", "dispatch-worker.sh", "abort-task.sh", "settle-task.sh"):
+            os.chmod(os.path.join(scripts_dir, name), 0o755)
+
+        project_dir = os.path.join(tmpdir, "project")
+        amase_dir = os.path.join(project_dir, ".amase")
+        os.makedirs(amase_dir, exist_ok=True)
+        for cmd in (
+            ["git", "init"],
+            ["git", "config", "user.email", "test@example.com"],
+            ["git", "config", "user.name", "Test"],
+        ):
+            subprocess.run(cmd, cwd=project_dir, check=True, capture_output=True)
+
+        with open(os.path.join(amase_dir, "config.json"), "w", encoding="utf-8") as f:
+            json.dump({"schema_version": 2, "mode": "manual", "discovery": {"enabled": False}}, f)
+        with open(os.path.join(amase_dir, "scope.md"), "w", encoding="utf-8") as f:
+            f.write("Allowed: scripts/\n")
+        with open(os.path.join(amase_dir, "test-gate.sh"), "w", encoding="utf-8") as f:
+            f.write("#!/usr/bin/env bash\nexit 0\n")
+        os.chmod(os.path.join(amase_dir, "test-gate.sh"), 0o755)
+
+        backlog_lines = "\n".join(f"- [ ] **{tid}: Mock task {tid}**" for tid in tasks) + "\n"
+        with open(os.path.join(project_dir, "BACKLOG.md"), "w", encoding="utf-8") as f:
+            f.write(backlog_lines)
+
+        subprocess.run(["git", "add", "."], cwd=project_dir, check=True, capture_output=True)
+        init_env = os.environ.copy()
+        init_env["GIT_AUTHOR_DATE"] = "2020-01-01T00:00:00Z"
+        init_env["GIT_COMMITTER_DATE"] = "2020-01-01T00:00:00Z"
+        subprocess.run(["git", "commit", "-m", "init"], cwd=project_dir, env=init_env, check=True, capture_output=True)
+
+        bin_dir = os.path.join(tmpdir, "bin")
+        os.makedirs(bin_dir, exist_ok=True)
+        notify_log = os.path.join(tmpdir, "notify-send.log")
+        mock_notify = os.path.join(bin_dir, "notify-send")
+        with open(mock_notify, "w", encoding="utf-8") as f:
+            f.write(
+                "#!/usr/bin/env bash\n"
+                f"printf '%s\\n' \"$@\" > {notify_log!r}\n"
+            )
+        os.chmod(mock_notify, 0o755)
+        return runner_amase, project_dir, bin_dir, notify_log
+
+    def test_amase_run_prints_summary_and_triggers_notify_send_on_completion(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            runner_amase, project_dir, bin_dir, notify_log = self._setup_mock_amase_loop_env(
+                tmpdir, ["TASK-01", "TASK-02"]
+            )
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+
+            res = subprocess.run(
+                [runner_amase, "--no-inhibit", "--no-release", project_dir],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("AMASE Run Summary (COMPLETED)", res.stdout)
+            self.assertIn("Settled (2): TASK-01, TASK-02", res.stdout)
+            self.assertIn("Failed  (0): none", res.stdout)
+
+            self.assertTrue(os.path.exists(notify_log))
+            with open(notify_log, "r", encoding="utf-8") as f:
+                notify_lines = f.read().splitlines()
+            self.assertEqual(notify_lines[0:2], ["-u", "normal"])
+            self.assertIn("AMASE Completed: project", notify_lines[2])
+            self.assertIn("Settled: 2 (TASK-01, TASK-02) | Failed: 0", notify_lines[3])
+
+    def test_amase_run_prints_summary_with_failure_reason_and_notify_send_on_halt(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            runner_amase, project_dir, bin_dir, notify_log = self._setup_mock_amase_loop_env(
+                tmpdir,
+                ["TASK-01", "TASK-02"],
+                fail_tasks={"TASK-02": "TEST_GATE_FAILED_UNIT_TEST"},
+            )
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+
+            res = subprocess.run(
+                [runner_amase, "--no-inhibit", "--no-release", project_dir],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+            self.assertIn("AMASE Run Summary (HALTED)", res.stdout)
+            self.assertIn("Settled (1): TASK-01", res.stdout)
+            self.assertIn("Failed  (1):", res.stdout)
+            self.assertIn("TASK-02: TEST_GATE_FAILED_UNIT_TEST", res.stdout)
+
+            self.assertTrue(os.path.exists(notify_log))
+            with open(notify_log, "r", encoding="utf-8") as f:
+                notify_lines = f.read().splitlines()
+            self.assertEqual(notify_lines[0:2], ["-u", "critical"])
+            self.assertIn("AMASE Halted: project", notify_lines[2])
+            self.assertEqual(notify_lines[3], "Settled: 1 | Failed: TASK-02: TEST_GATE_FAILED_UNIT_TEST")
+
+    def test_amase_run_succeeds_when_notify_send_is_not_installed(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            runner_amase, project_dir, _, _ = self._setup_mock_amase_loop_env(
+                tmpdir, ["TASK-01"]
+            )
+            no_notify_bin = os.path.join(tmpdir, "no-notify-bin")
+            os.makedirs(no_notify_bin, exist_ok=True)
+            for tool in ("bash", "dirname", "env", "git", "grep", "sed", "head", "date", "basename", "tr", "wc", "cat", "jq", "python3", "readlink", "mkdir", "printf"):
+                tool_path = shutil.which(tool)
+                if tool_path:
+                    os.symlink(tool_path, os.path.join(no_notify_bin, tool))
+
+            env = os.environ.copy()
+            env["PATH"] = no_notify_bin
+
+            res = subprocess.run(
+                [runner_amase, "--no-inhibit", "--no-release", "--once", project_dir],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("AMASE Run Summary (COMPLETED)", res.stdout)
+            self.assertIn("Settled (1): TASK-01", res.stdout)
+            self.assertIn("Failed  (0): none", res.stdout)
 
 
 if __name__ == "__main__":

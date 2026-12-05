@@ -555,12 +555,76 @@ if [ ! -f "$BACKLOG_FILE" ]; then
   exit 1
 fi
 
+emit_run_summary_and_notify() {
+  if [[ "${RUN_SUMMARY_EMITTED:-0}" -eq 1 ]]; then
+    return 0
+  fi
+  RUN_SUMMARY_EMITTED=1
+
+  local run_status="${1:-COMPLETED}"
+  local exit_note="${2:-}"
+  local elapsed_secs=0
+  if [[ -n "${RUN_START_TS:-}" ]]; then
+    elapsed_secs=$(( $(date +%s) - RUN_START_TS ))
+  fi
+
+  local settled_count=${#SETTLED_TASKS[@]}
+  local failed_count=${#FAILED_TASKS[@]}
+  local settled_display="none"
+  if [[ $settled_count -gt 0 ]]; then
+    settled_display="${SETTLED_TASKS[0]}"
+    local idx
+    for ((idx = 1; idx < settled_count; idx++)); do
+      settled_display+=", ${SETTLED_TASKS[$idx]}"
+    done
+  fi
+
+  echo ""
+  echo "=========================================================="
+  echo " AMASE Run Summary ($run_status)"
+  echo " Project:  $(basename "$TARGET_DIR")"
+  echo " Duration: ${elapsed_secs}s"
+  echo " Settled ($settled_count): $settled_display"
+  if [[ $failed_count -eq 0 ]]; then
+    echo " Failed  (0): none"
+  else
+    echo " Failed  ($failed_count):"
+    local item
+    for item in "${FAILED_TASKS[@]}"; do
+      echo "   - $item"
+    done
+  fi
+  echo "=========================================================="
+
+  if command -v notify-send >/dev/null 2>&1; then
+    local urgency="normal"
+    local notify_title="AMASE Completed: $(basename "$TARGET_DIR")"
+    local notify_body="Settled: $settled_count ($settled_display) | Failed: $failed_count (${elapsed_secs}s)"
+    if [[ "$run_status" != "COMPLETED" ]]; then
+      urgency="critical"
+      notify_title="AMASE Halted: $(basename "$TARGET_DIR")"
+      if [[ $failed_count -gt 0 ]]; then
+        notify_body="Settled: $settled_count | Failed: ${FAILED_TASKS[0]}"
+      elif [[ -n "$exit_note" ]]; then
+        notify_body="Settled: $settled_count | $exit_note"
+      fi
+    fi
+    notify-send -u "$urgency" "$notify_title" "$notify_body" >/dev/null 2>&1 || true
+  fi
+}
+
 echo "=========================================================="
 echo " AMASE Autonomous Orchestration Loop Started"
 echo " Target Project: $TARGET_DIR"
 echo " Mode:           Continuous Unattended Execution"
 echo " Timestamp:      $(date -Iseconds)"
 echo "=========================================================="
+
+RUN_START_TS=$(date +%s)
+RUN_SUMMARY_EMITTED=0
+SETTLED_TASKS=()
+FAILED_TASKS=()
+trap 'emit_run_summary_and_notify "HALTED" "Interrupted by signal"; exit 130' INT TERM
 
 while true; do
   # 1. Audit Ingestion Gate: Check for unaddressed CRITICAL / HIGH vulnerabilities
@@ -637,6 +701,7 @@ except Exception:
         echo "[-] Warning: Automatic release failed; continuing." >&2
       fi
     fi
+    emit_run_summary_and_notify "COMPLETED"
     exit 0
   fi
 
@@ -700,7 +765,7 @@ except Exception:
 
     if "$SCRIPT_DIR/scripts/dispatch-worker.sh" "$WORKTREE_PATH" "$PROMPT"; then
       echo "[+] Worker reported completion for $TASK_ID. Validating & settling..."
-      CHANGED_COUNT=$(git -C "$TARGET_DIR" diff --name-only "main..$BRANCH_NAME" 2>/dev/null | wc -l | tr -d ' ')
+      CHANGED_COUNT=$((git -C "$TARGET_DIR" diff --name-only "main..$BRANCH_NAME" 2>/dev/null || true) | wc -l | tr -d ' ')
       FILES_LABEL="${CHANGED_COUNT:-0} files"
       ELAPSED_SECS=$(( $(date +%s) - TASK_START_TS ))
       render_task_banner "--task-validate" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "$FILES_LABEL" "$DONE_TASKS" "$TOTAL_TASKS" "$ELAPSED_SECS"
@@ -708,6 +773,7 @@ except Exception:
       # 7. Settle task (tests gate -> diff audit -> merge -> backlog update -> worktree prune)
       if "$SCRIPT_DIR/scripts/settle-task.sh" --repo "$TARGET_DIR" --task "$TASK_ID"; then
         TASK_SUCCESS=true
+        SETTLED_TASKS+=("$TASK_ID")
 
         UPDATED_DONE=$(grep -cE "^- \[x\]" "$BACKLOG_FILE" 2>/dev/null || true)
         UPDATED_DONE=${UPDATED_DONE:-$DONE_TASKS}
@@ -748,12 +814,16 @@ except Exception:
   done
 
   if [[ "$TASK_SUCCESS" == "false" ]]; then
-    echo "[-] Worker failed all $MAX_RETRIES retries on $TASK_ID${LAST_FAIL_REASON:+ ($LAST_FAIL_REASON)}. Worktree cleanly pruned. Halting autonomous loop for inspection."
+    FAIL_SUMMARY_REASON="${LAST_FAIL_REASON:-UNKNOWN_FAILURE}"
+    FAILED_TASKS+=("$TASK_ID: $FAIL_SUMMARY_REASON")
+    echo "[-] Worker failed all $MAX_RETRIES retries on $TASK_ID ($FAIL_SUMMARY_REASON). Worktree cleanly pruned. Halting autonomous loop for inspection."
+    emit_run_summary_and_notify "HALTED" "$TASK_ID: $FAIL_SUMMARY_REASON"
     exit 1
   fi
 
   if [[ "${AMASE_ONCE:-0}" == "1" ]]; then
     echo "[+] Single-task execution complete (--once). Exiting."
+    emit_run_summary_and_notify "COMPLETED"
     exit 0
   fi
 done
