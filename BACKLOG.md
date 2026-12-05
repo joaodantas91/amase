@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-08: Rename config/litellm-config.yaml to config/fleet.yaml**
-  - **Goal:** Rename `config/litellm-config.yaml` to `config/fleet.yaml` so fleet endpoint configuration is decoupled from LiteLLM.
-  - **Files:** `config/litellm-config.yaml`, `config/fleet.yaml`
-  - **Criteria:** `test ! -f config/litellm-config.yaml && test -f config/fleet.yaml` exits with code 0.
-
 - [ ] **TASK-09: Add Kilo Code, Mistral AI, and OpenCode Zen HTTP to fleet config and shards**
   - **Goal:** Add Kilo Code (`https://api.kilo.ai/api/gateway`), Mistral AI (`https://api.mistral.ai/v1`), and OpenCode Zen HTTP (`https://opencode.ai/zen/v1`) endpoints to `config/fleet.yaml` and `PROVIDER_SHARDS` in `scripts/fleet.py`.
   - **Files:** `config/fleet.yaml`, `scripts/fleet.py`
