@@ -566,6 +566,89 @@ class TestProjectManager(unittest.TestCase):
                 f.write("# Backlog\n")
             self.assertEqual(pm.next_task_number("", backlog_path=backlog_path), 58)
 
+    def test_validate_and_sanitize_rejects_blocked_and_deferred_paths(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            amase_dir = os.path.join(tmpdir, ".amase")
+            os.makedirs(amase_dir, exist_ok=True)
+            scope_path = os.path.join(amase_dir, "scope.md")
+            discovery_path = os.path.join(amase_dir, "discovery.md")
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+
+            with open(scope_path, "w", encoding="utf-8") as f:
+                f.write("## 2. Strictly Forbidden (Red Zone)\n- **Blocked:** `scripts/forbidden.py`\n")
+            with open(discovery_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "## Deferred Items\n"
+                    "- [DEFERRED] **DEFER-01: Hold off on deferred module**\n"
+                    "  - **Paths:** `scripts/deferred.py`\n"
+                    "- [PROMOTED] **DEFER-02: Ready module**\n"
+                    "  - **Paths:** `scripts/promoted.py`\n"
+                )
+            with open(backlog_path, "w", encoding="utf-8") as f:
+                f.write("# Backlog\n- [x] **TASK-01: Init**\n")
+
+            forbidden_block = textwrap.dedent("""
+            - [ ] **TASK-02: Touch forbidden**
+              - **Goal:** Modify forbidden script.
+              - **Files:** scripts/forbidden.py
+              - **Criteria:** python3 -m py_compile scripts/forbidden.py
+            """).strip()
+            deferred_block = textwrap.dedent("""
+            - [ ] **TASK-03: Touch deferred**
+              - **Goal:** Modify deferred script.
+              - **Files:** scripts/deferred.py
+              - **Criteria:** python3 -m py_compile scripts/deferred.py
+            """).strip()
+            allowed_block = textwrap.dedent("""
+            - [ ] **TASK-04: Touch promoted**
+              - **Goal:** Modify promoted script.
+              - **Files:** scripts/promoted.py
+              - **Criteria:** python3 -m py_compile scripts/promoted.py
+            """).strip()
+
+            ok_forb, reason_forb = pm.validate_task_block(
+                forbidden_block, scope_path=scope_path, discovery_path=discovery_path, repo_dir=tmpdir
+            )
+            self.assertFalse(ok_forb)
+            self.assertIn("blocked", reason_forb)
+
+            ok_def, _ = pm.validate_task_block(
+                deferred_block, scope_path=scope_path, discovery_path=discovery_path, repo_dir=tmpdir
+            )
+            self.assertFalse(ok_def)
+
+            ok_allow, _ = pm.validate_task_block(
+                allowed_block, scope_path=scope_path, discovery_path=discovery_path, repo_dir=tmpdir
+            )
+            self.assertTrue(ok_allow)
+
+            sanitized = pm.sanitize_decomposed_tasks(
+                f"{forbidden_block}\n\n{deferred_block}\n\n{allowed_block}",
+                backlog_text="- [x] **TASK-01: Init**\n",
+                backlog_path=backlog_path,
+                repo_dir=tmpdir,
+                scope_path=scope_path,
+                discovery_path=discovery_path,
+            )
+            self.assertEqual(len(sanitized), 1)
+            self.assertIn("scripts/promoted.py", sanitized[0])
+
+            with patch(
+                "pm.scout.list_repo_files",
+                return_value=["scripts/forbidden.py", "scripts/deferred.py", "scripts/promoted.py"],
+            ):
+                prompt = pm.build_decomposition_prompt(
+                    "Add feature",
+                    backlog_path=backlog_path,
+                    scope_path=scope_path,
+                    repo_dir=tmpdir,
+                    discovery_path=discovery_path,
+                )
+            files_section = prompt.split("EXISTING REPOSITORY FILES (via git ls-files):", 1)[1].split("EXISTING BACKLOG TITLES", 1)[0]
+            self.assertNotIn("scripts/forbidden.py", files_section)
+            self.assertNotIn("scripts/deferred.py", files_section)
+            self.assertIn("scripts/promoted.py", files_section)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -263,6 +263,105 @@ class TestScout(unittest.TestCase):
         self.assertEqual(res.returncode, 0)
         self.assertIn("--apply", res.stdout)
 
+    def test_build_discovery_prompt_strips_deferred_and_filters_blocked_files(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            amase_dir = os.path.join(tmpdir, ".amase")
+            os.makedirs(amase_dir, exist_ok=True)
+            scope_path = os.path.join(amase_dir, "scope.md")
+            discovery_path = os.path.join(amase_dir, "discovery.md")
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+
+            with open(scope_path, "w", encoding="utf-8") as f:
+                f.write("## 2. Strictly Forbidden (Red Zone)\n- **Blocked:** `scripts/secret_zone.py`\n")
+            with open(discovery_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Discovery\n\n"
+                    "## Active Proposals\n"
+                    "- Improve `scripts/active.py` reliability.\n\n"
+                    "## Deferred Items\n"
+                    "- [DEFERRED] **DEFER-01: Defer noisy module**\n"
+                    "  - **Paths:** `scripts/deferred_mod.py`\n"
+                    "  - **Reason:** Wait for refactor\n"
+                )
+            with open(backlog_path, "w", encoding="utf-8") as f:
+                f.write("# Backlog\n- [x] **TASK-01: Init**\n")
+
+            with patch(
+                "scout.list_repo_files",
+                return_value=["scripts/secret_zone.py", "scripts/deferred_mod.py", "scripts/active.py"],
+            ), patch("scout.get_recent_commits", return_value=[]):
+                prompt, _ = scout.build_discovery_prompt(
+                    None,
+                    backlog_path,
+                    scope_path=scope_path,
+                    discovery_path=discovery_path,
+                    repo_dir=tmpdir,
+                )
+
+            self.assertIn("Improve `scripts/active.py` reliability.", prompt)
+            self.assertNotIn("DEFER-01", prompt)
+            self.assertNotIn("Defer noisy module", prompt)
+            self.assertNotIn("scripts/deferred_mod.py", prompt)
+            files_section = prompt.split("EXISTING REPOSITORY FILES", 1)[1]
+            self.assertNotIn("scripts/secret_zone.py", files_section)
+            self.assertNotIn("scripts/deferred_mod.py", files_section)
+            self.assertIn("- scripts/active.py", files_section)
+            gaps_section = prompt.split("POTENTIAL TEST COVERAGE GAPS", 1)[1].split("EXISTING REPOSITORY FILES", 1)[0]
+            self.assertNotIn("scripts/secret_zone.py", gaps_section)
+            self.assertNotIn("scripts/deferred_mod.py", gaps_section)
+
+    def test_filter_and_queue_reject_blocked_or_deferred_tasks(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            amase_dir = os.path.join(tmpdir, ".amase")
+            os.makedirs(amase_dir, exist_ok=True)
+            scope_path = os.path.join(amase_dir, "scope.md")
+            discovery_path = os.path.join(amase_dir, "discovery.md")
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+
+            with open(scope_path, "w", encoding="utf-8") as f:
+                f.write("## 2. Strictly Forbidden (Red Zone)\n- **Blocked:** `scripts/secret_zone.py`\n")
+            with open(discovery_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "## Deferred Items\n"
+                    "- [DEFERRED] **DEFER-01: Defer module**\n"
+                    "  - **Paths:** `scripts/deferred_mod.py`\n"
+                )
+            with open(backlog_path, "w", encoding="utf-8") as f:
+                f.write("# Backlog\n- [x] **TASK-01: Init**\n")
+
+            raw = (
+                "- [ ] **TASK-02: Blocked task**\n"
+                "  - **Goal:** Touch blocked (`Priority`: `P0`, `Confidence`: `HIGH`)\n"
+                "  - **Files:** scripts/secret_zone.py\n"
+                "  - **Criteria:** exit 0\n\n"
+                "- [ ] **TASK-03: Deferred task**\n"
+                "  - **Goal:** Touch deferred (`Priority`: `P0`, `Confidence`: `HIGH`)\n"
+                "  - **Files:** scripts/deferred_mod.py\n"
+                "  - **Criteria:** exit 0\n\n"
+                "- [ ] **TASK-04: Allowed task**\n"
+                "  - **Goal:** Touch allowed (`Priority`: `P1`, `Confidence`: `HIGH`)\n"
+                "  - **Files:** scripts/allowed.py\n"
+                "  - **Criteria:** exit 0\n"
+            )
+
+            filtered_text = scout.filter_blocked_tasks(
+                raw, scope_path=scope_path, discovery_path=discovery_path, repo_dir=tmpdir
+            )
+            self.assertNotIn("TASK-02", filtered_text)
+            self.assertNotIn("TASK-03", filtered_text)
+            self.assertIn("TASK-04", filtered_text)
+
+            findings = scout.score_and_sort_findings(raw)
+            queued = scout.queue_findings_to_backlog(
+                findings,
+                backlog_path,
+                scope_path=scope_path,
+                discovery_path=discovery_path,
+                repo_dir=tmpdir,
+            )
+            self.assertEqual(len(queued), 1)
+            self.assertIn("scripts/allowed.py", queued[0]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

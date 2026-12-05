@@ -15,6 +15,7 @@ SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 ORCHESTRATOR_ROOT = os.path.dirname(SCRIPTS_DIR)
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
+import defer
 from fleet import query_fleet, get_last_usage
 from telemetry import record as record_telemetry
 
@@ -34,6 +35,7 @@ _CONFIDENCE_RE = re.compile(
     r"`?\bConfidence\b`?(?:\*\*)?\s*[:=]\s*`?(?:\*\*)?\s*(HIGH|MEDIUM|LOW)\b",
     re.IGNORECASE,
 )
+_FILES_LINE_RE = re.compile(r"^\s*-\s*\*\*Files:\*\*\s*(.*)$", re.MULTILINE)
 
 _CODE_EXTS = {
     ".py", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx",
@@ -70,8 +72,64 @@ def _read_slice(path: str, max_chars: int = 1200, tail: bool = False) -> str:
         return ""
 
 
-def list_repo_files(repo_dir: str = ".", limit: int = 40) -> list[str]:
-    """List tracked repository files generically via git ls-files, excluding assets and vendor/skill dirs."""
+def extract_task_files(block_text: str) -> list[str]:
+    """Extract comma-separated target file paths from a TASK-XX block."""
+    match = _FILES_LINE_RE.search(block_text or "")
+    if not match:
+        return []
+    return [entry.strip() for entry in match.group(1).split(",") if entry.strip()]
+
+
+def find_blocked_task_path(
+    block_text: str,
+    scope_path: str | None = None,
+    discovery_path: str | None = None,
+    repo_dir: str = ".",
+) -> str | None:
+    """Return the first blocked or deferred path referenced in a TASK-XX block, or None."""
+    for entry in extract_task_files(block_text):
+        if defer.is_blocked_path(
+            entry,
+            scope_path=scope_path,
+            discovery_path=discovery_path,
+            repo_dir=repo_dir,
+        ):
+            return entry
+    return None
+
+
+def filter_blocked_tasks(
+    text: str,
+    scope_path: str | None = None,
+    discovery_path: str | None = None,
+    repo_dir: str = ".",
+) -> str:
+    """Remove TASK-XX blocks touching blocked or deferred paths from markdown output."""
+    if not text or not text.strip():
+        return ""
+    blocks = extract_task_blocks(text)
+    if not blocks:
+        return text
+    kept = [
+        b["text"]
+        for b in blocks
+        if not find_blocked_task_path(
+            b["text"],
+            scope_path=scope_path,
+            discovery_path=discovery_path,
+            repo_dir=repo_dir,
+        )
+    ]
+    return "\n\n".join(kept)
+
+
+def list_repo_files(
+    repo_dir: str = ".",
+    limit: int = 40,
+    scope_path: str | None = None,
+    discovery_path: str | None = None,
+) -> list[str]:
+    """List tracked repository files generically via git ls-files, excluding assets, vendor/skill dirs, and blocked paths."""
     skip_dirs, skip_exts = _load_outline_filters()
     skip_exts = skip_exts | _EXTRA_SKIP_EXTS
     try:
@@ -90,6 +148,13 @@ def list_repo_files(repo_dir: str = ".", limit: int = 40) -> list[str]:
                 continue
             ext = os.path.splitext(path)[1].lower()
             if ext in skip_exts or path.endswith(".min.js") or path.endswith(".min.css"):
+                continue
+            if defer.is_blocked_path(
+                path,
+                scope_path=scope_path,
+                discovery_path=discovery_path,
+                repo_dir=repo_dir,
+            ):
                 continue
             files.append(path)
             if len(files) >= limit:
@@ -160,7 +225,10 @@ def build_discovery_prompt(
     roadmap = _read_slice(project_roadmap_path, max_chars=1000)
     backlog = _read_slice(backlog_path, max_chars=4000, tail=True)
     scope = _read_slice(scope_path, max_chars=1500)
-    discovery = _read_slice(discovery_path, max_chars=1200)
+    raw_discovery = _read_slice(discovery_path, max_chars=200000)
+    discovery = defer.strip_deferred_sections(raw_discovery).strip() if raw_discovery else ""
+    if len(discovery) > 1200:
+        discovery = discovery[:1200]
 
     designer_section = f"\nDESIGNER UX/UI AUDIT FINDINGS:\n{designer_review}\n" if designer_review else ""
     roadmap_section = f"\nPROJECT ROADMAP:\n{roadmap}\n" if roadmap else ""
@@ -209,7 +277,21 @@ def build_discovery_prompt(
             + "\n"
         )
 
-    files = list_repo_files(repo_dir=repo_dir, limit=60)
+    files = list_repo_files(
+        repo_dir=repo_dir,
+        limit=60,
+        scope_path=scope_path,
+        discovery_path=discovery_path,
+    )
+    files = [
+        f for f in files
+        if not defer.is_blocked_path(
+            f,
+            scope_path=scope_path,
+            discovery_path=discovery_path,
+            repo_dir=repo_dir,
+        )
+    ]
     repo_files = ""
     if files:
         repo_files = (
@@ -292,9 +374,15 @@ def discover_tasks(project_roadmap_path, backlog_path, designer_review="", scope
         except Exception:
             pass
         if content:
-            if engine_tasks and engine_tasks not in content:
-                return f"{engine_tasks}\n\n{content.strip()}"
-            return content.strip()
+            filtered = filter_blocked_tasks(
+                content.strip(),
+                scope_path=scope_path,
+                discovery_path=discovery_path,
+                repo_dir=os.getcwd(),
+            )
+            if engine_tasks and engine_tasks not in filtered:
+                return f"{engine_tasks}\n\n{filtered}".strip()
+            return filtered or None
         return engine_tasks.strip() if engine_tasks else None
     except Exception as e:
         sys.stderr.write(f"Scout discovery failed: {e}\n")
@@ -411,13 +499,20 @@ def score_and_sort_findings(text: str) -> list[dict]:
     return blocks
 
 
-def queue_findings_to_backlog(findings: list[dict], backlog_path: str) -> list[dict]:
-    """Append eligible, non-duplicate findings to backlog_path sorted by score descending."""
+def queue_findings_to_backlog(
+    findings: list[dict],
+    backlog_path: str,
+    scope_path: str | None = None,
+    discovery_path: str | None = None,
+    repo_dir: str | None = None,
+) -> list[dict]:
+    """Append eligible, non-duplicate, unblocked findings to backlog_path sorted by score descending."""
     if not backlog_path or not findings:
         return []
 
     import pm
 
+    resolved_repo_dir = repo_dir or (os.path.dirname(os.path.abspath(backlog_path)) if backlog_path else ".")
     existing = _read_slice(backlog_path, max_chars=200000)
     existing_ids = extract_task_ids(existing)
     existing_titles = extract_all_backlog_titles(existing)
@@ -427,6 +522,13 @@ def queue_findings_to_backlog(findings: list[dict], backlog_path: str) -> list[d
     queued = []
     for block in ordered:
         if not is_eligible_finding(block):
+            continue
+        if find_blocked_task_path(
+            block.get("text", ""),
+            scope_path=scope_path,
+            discovery_path=discovery_path,
+            repo_dir=resolved_repo_dir,
+        ):
             continue
         if block["id"] in existing_ids or is_duplicate_title(block["title"], existing_titles):
             continue
@@ -505,13 +607,24 @@ def main(argv=None) -> int:
             existing_titles = extract_all_backlog_titles(backlog_content)
         unique_blocks = []
         for block in task_blocks:
+            if find_blocked_task_path(
+                block["text"],
+                scope_path=args.scope,
+                discovery_path=args.discovery,
+            ):
+                continue
             if block["id"] not in existing_ids and not is_duplicate_title(block["title"], existing_titles):
                 print(block["text"])
                 existing_ids.add(block["id"])
                 existing_titles.append(block["title"])
                 unique_blocks.append(block)
         if args.apply and args.backlog:
-            queue_findings_to_backlog(unique_blocks, args.backlog)
+            queue_findings_to_backlog(
+                unique_blocks,
+                args.backlog,
+                scope_path=args.scope,
+                discovery_path=args.discovery,
+            )
         return 0
 
     roadmap_file = args.roadmap
@@ -542,7 +655,14 @@ def main(argv=None) -> int:
 
     tasks = discover_tasks(roadmap_file, args.backlog, designer_text, args.scope, args.discovery)
     if tasks:
-        findings = score_and_sort_findings(tasks)
+        findings = [
+            b for b in score_and_sort_findings(tasks)
+            if not find_blocked_task_path(
+                b["text"],
+                scope_path=args.scope,
+                discovery_path=args.discovery,
+            )
+        ]
         print("\nDiscovered Tasks from Free Fleet:")
         if findings:
             for idx, finding in enumerate(findings):
@@ -557,7 +677,12 @@ def main(argv=None) -> int:
                 f.write(f"\n{tasks}\n")
             print(f"[+] Appended discovered tasks to {args.discovery}")
         if args.apply:
-            queued = queue_findings_to_backlog(findings, args.backlog)
+            queued = queue_findings_to_backlog(
+                findings,
+                args.backlog,
+                scope_path=args.scope,
+                discovery_path=args.discovery,
+            )
             print(f"[+] Queued {len(queued)} eligible finding(s) to {args.backlog}")
     return 0
 

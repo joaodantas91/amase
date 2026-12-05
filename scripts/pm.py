@@ -15,6 +15,7 @@ ORCHESTRATOR_ROOT = os.path.dirname(SCRIPTS_DIR)
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
+import defer
 from fleet import get_last_usage, query_fleet
 import scout
 import status as status_mod
@@ -139,6 +140,7 @@ def _collect_prompt_context(
     scope_path: str = "",
     status_input: str = "",
     repo_dir: str = ".",
+    discovery_path: str = "",
 ) -> tuple[int, str]:
     """Assemble shared status, scope, repo files, and backlog context sections."""
     scope = scout._read_slice(scope_path, max_chars=1500)
@@ -150,7 +152,15 @@ def _collect_prompt_context(
     recent_titles = existing_titles[-25:]
     backlog_tail = full_backlog[-1200:] if len(full_backlog) > 1200 else full_backlog
 
-    files = scout.list_repo_files(repo_dir=repo_dir, limit=40)
+    files = [
+        path for path in scout.list_repo_files(repo_dir=repo_dir, limit=40)
+        if not defer.is_blocked_path(
+            path,
+            scope_path=scope_path or None,
+            discovery_path=discovery_path or None,
+            repo_dir=repo_dir,
+        )
+    ]
     scope_section = (
         f"\nPROJECT SCOPE BOUNDARIES (STRICTLY ENFORCE):\n{scope}\n"
         if scope else ""
@@ -179,6 +189,7 @@ def build_decomposition_prompt(
     scope_path: str = "",
     status_input: str = "",
     repo_dir: str = ".",
+    discovery_path: str = "",
 ) -> str:
     """Assemble a compact prompt grounded in objective, status, scope, backlog, and git ls-files."""
     next_num, context_sections = _collect_prompt_context(
@@ -186,6 +197,7 @@ def build_decomposition_prompt(
         scope_path=scope_path,
         status_input=status_input,
         repo_dir=repo_dir,
+        discovery_path=discovery_path,
     )
 
     return f"""You are the Project Manager (pm) persona.
@@ -210,6 +222,7 @@ def build_split_prompt(
     scope_path: str = "",
     status_input: str = "",
     repo_dir: str = ".",
+    discovery_path: str = "",
 ) -> str:
     """Assemble a compact prompt to decompose a failed backlog task into smaller atomic sub-tasks."""
     next_num, context_sections = _collect_prompt_context(
@@ -217,6 +230,7 @@ def build_split_prompt(
         scope_path=scope_path,
         status_input=status_input,
         repo_dir=repo_dir,
+        discovery_path=discovery_path,
     )
 
     return f"""You are the Project Manager (pm) persona.
@@ -263,8 +277,13 @@ def _has_unbalanced_quotes(text: str) -> str | None:
     return None
 
 
-def validate_task_block(block_text: str) -> tuple[bool, str]:
-    """Validate a TASK-XX markdown block for balanced quotes and complete Criteria."""
+def validate_task_block(
+    block_text: str,
+    scope_path: str | None = None,
+    discovery_path: str | None = None,
+    repo_dir: str | None = None,
+) -> tuple[bool, str]:
+    """Validate a TASK-XX markdown block for balanced quotes, complete Criteria, and unblocked Files."""
     if not block_text or not block_text.strip():
         return False, "empty task block"
 
@@ -285,26 +304,39 @@ def validate_task_block(block_text: str) -> tuple[bool, str]:
     if criteria.endswith(("...", "…", "\\", "&&", "||", "|")):
         return False, "truncated Criteria string"
 
-    files_match = re.search(
-        r"^\s*-\s*\*\*Files:\*\*\s*(.*)$", block_text, flags=re.MULTILINE
+    file_entries = scout.extract_task_files(block_text)
+    if len(file_entries) > 2:
+        return False, f"exceeds max 2 files atomicity guard ({len(file_entries)} files)"
+
+    blocked_path = scout.find_blocked_task_path(
+        block_text,
+        scope_path=scope_path,
+        discovery_path=discovery_path,
+        repo_dir=repo_dir or ".",
     )
-    if files_match:
-        file_entries = [
-            entry.strip() for entry in files_match.group(1).split(",") if entry.strip()
-        ]
-        if len(file_entries) > 2:
-            return False, f"exceeds max 2 files atomicity guard ({len(file_entries)} files)"
+    if blocked_path:
+        return False, f"touches blocked or deferred path: {blocked_path}"
 
     return True, ""
 
 
-def validate_task_blocks(blocks_text: str) -> tuple[bool, str]:
+def validate_task_blocks(
+    blocks_text: str,
+    scope_path: str | None = None,
+    discovery_path: str | None = None,
+    repo_dir: str | None = None,
+) -> tuple[bool, str]:
     """Validate all TASK-XX blocks in a markdown string before writing."""
     blocks = scout.extract_task_blocks(blocks_text or "")
     if not blocks:
         return False, "no valid TASK-XX blocks found"
     for block in blocks:
-        ok, reason = validate_task_block(block["text"])
+        ok, reason = validate_task_block(
+            block["text"],
+            scope_path=scope_path,
+            discovery_path=discovery_path,
+            repo_dir=repo_dir,
+        )
         if not ok:
             return False, f"{block['id']}: {reason}"
     return True, ""
@@ -384,6 +416,8 @@ def sanitize_decomposed_tasks(
     max_tasks: int | None = None,
     backlog_path: str = "",
     repo_dir: str | None = None,
+    scope_path: str | None = None,
+    discovery_path: str | None = None,
 ) -> list[str]:
     """Filter, validate, deduplicate against backlog, and normalize IDs for task blocks."""
     blocks = scout.extract_task_blocks(raw_output or "")
@@ -394,11 +428,17 @@ def sanitize_decomposed_tasks(
         backlog_path=backlog_path,
         repo_dir=repo_dir,
     )
+    resolved_repo_dir = repo_dir or _resolve_task_state_dir(backlog_path, repo_dir) or "."
     used_ids = set(existing_ids)
 
     accepted: list[str] = []
     for block in blocks:
-        is_valid, _ = validate_task_block(block["text"])
+        is_valid, _ = validate_task_block(
+            block["text"],
+            scope_path=scope_path,
+            discovery_path=discovery_path,
+            repo_dir=resolved_repo_dir,
+        )
         if not is_valid:
             continue
         if scout.is_duplicate_title(block["title"], existing_titles):
@@ -430,6 +470,8 @@ def build_dry_run_task(
     backlog_text: str = "",
     repo_dir: str = ".",
     backlog_path: str = "",
+    scope_path: str | None = None,
+    discovery_path: str | None = None,
 ) -> str:
     """Build a deterministic offline preview TASK-XX block grounded in repo files."""
     clean_obj = " ".join(objective.strip().split()) or "Implement vertical slice task"
@@ -438,7 +480,15 @@ def build_dry_run_task(
         backlog_path=backlog_path,
         repo_dir=repo_dir,
     )
-    files = scout.list_repo_files(repo_dir=repo_dir, limit=40)
+    files = [
+        path for path in scout.list_repo_files(repo_dir=repo_dir, limit=40)
+        if not defer.is_blocked_path(
+            path,
+            scope_path=scope_path,
+            discovery_path=discovery_path,
+            repo_dir=repo_dir,
+        )
+    ]
 
     obj_tokens = scout.normalize_title_tokens(clean_obj)
     matched_files = [
@@ -513,6 +563,8 @@ def _run_pm_fleet_query(
     title: str = "AMASE: Project Manager",
     status_ok: str = "planned",
     backlog_path: str = "",
+    scope_path: str = "",
+    discovery_path: str = "",
 ) -> list[str]:
     """Query the free fleet with the pm persona, record telemetry, and sanitize output."""
     persona_path = os.path.join(ORCHESTRATOR_ROOT, "personas", "pm.md")
@@ -548,6 +600,8 @@ def _run_pm_fleet_query(
             backlog_text=backlog_text,
             backlog_path=backlog_path,
             repo_dir=repo_dir,
+            scope_path=scope_path or None,
+            discovery_path=discovery_path or None,
         )
     except Exception as exc:
         sys.stderr.write(f"PM decomposition failed: {exc}\n")
@@ -560,6 +614,7 @@ def decompose_objective(
     scope_path: str = "",
     status_input: str = "",
     repo_dir: str = ".",
+    discovery_path: str = "",
 ) -> str:
     """Query the free fleet with the pm persona and return sanitized 1-3 task blocks."""
     user_prompt = build_decomposition_prompt(
@@ -568,6 +623,7 @@ def decompose_objective(
         scope_path=scope_path,
         status_input=status_input,
         repo_dir=repo_dir,
+        discovery_path=discovery_path,
     )
     backlog_text = scout._read_slice(backlog_path, max_chars=200000)
     tasks = _run_pm_fleet_query(
@@ -578,6 +634,8 @@ def decompose_objective(
         title="AMASE: Project Manager",
         status_ok="planned",
         backlog_path=backlog_path,
+        scope_path=scope_path,
+        discovery_path=discovery_path,
     )
     return "\n\n".join(tasks)
 
@@ -589,6 +647,7 @@ def split_backlog_task(
     status_input: str = "",
     repo_dir: str = ".",
     dry_run: bool = False,
+    discovery_path: str = "",
 ) -> tuple[bool, str]:
     """Decompose a pending backlog item into smaller atomic sub-tasks and replace it in-place."""
     ok, msg, span = _find_pending_task_span(backlog_path, task_id, action="split")
@@ -613,6 +672,7 @@ def split_backlog_task(
         scope_path=scope_path,
         status_input=status_input,
         repo_dir=repo_dir,
+        discovery_path=discovery_path,
     )
     tasks = _run_pm_fleet_query(
         user_prompt,
@@ -622,12 +682,19 @@ def split_backlog_task(
         title="AMASE: Project Manager (Split)",
         status_ok="split",
         backlog_path=backlog_path,
+        scope_path=scope_path,
+        discovery_path=discovery_path,
     )
     if not tasks:
         return False, f"Project Manager failed to split {span['norm_id']} into valid sub-tasks."
 
     output = "\n\n".join(tasks)
-    is_valid, reason = validate_task_blocks(output)
+    is_valid, reason = validate_task_blocks(
+        output,
+        scope_path=scope_path or None,
+        discovery_path=discovery_path or None,
+        repo_dir=repo_dir,
+    )
     if not is_valid:
         return False, f"pre-write validation failed: {reason}"
 
@@ -652,6 +719,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", default=os.getcwd(), help="Target repository directory")
     parser.add_argument("--backlog", default=None, help="Path to BACKLOG.md")
     parser.add_argument("--scope", default=None, help="Path to .amase/scope.md")
+    parser.add_argument("--discovery", default=None, help="Path to .amase/discovery.md")
     parser.add_argument("--status", default="", help="Project status summary text or file path")
     parser.add_argument("--append", action="store_true", help="Append decomposed tasks to --backlog")
     parser.add_argument("--remove", metavar="TASK_ID", help="Remove a pending task by TASK_ID from --backlog")
@@ -662,6 +730,7 @@ def main(argv: list[str] | None = None) -> int:
     repo_dir = os.path.abspath(args.repo)
     backlog_path = args.backlog or os.path.join(repo_dir, "BACKLOG.md")
     scope_path = args.scope or os.path.join(repo_dir, ".amase", "scope.md")
+    discovery_path = args.discovery or os.path.join(repo_dir, ".amase", "discovery.md")
     objective = (args.objective or args.positional_objective or "").strip()
 
     if args.remove:
@@ -680,6 +749,7 @@ def main(argv: list[str] | None = None) -> int:
             status_input=args.status,
             repo_dir=repo_dir,
             dry_run=args.dry_run,
+            discovery_path=discovery_path,
         )
         if not ok:
             sys.stderr.write(f"Error: {msg}\n")
@@ -698,6 +768,8 @@ def main(argv: list[str] | None = None) -> int:
             backlog_text=backlog_text,
             repo_dir=repo_dir,
             backlog_path=backlog_path,
+            scope_path=scope_path,
+            discovery_path=discovery_path,
         )
         print(preview)
         return 0
@@ -708,6 +780,7 @@ def main(argv: list[str] | None = None) -> int:
         scope_path=scope_path,
         status_input=args.status,
         repo_dir=repo_dir,
+        discovery_path=discovery_path,
     )
     if not output:
         sys.stderr.write("[-] Project Manager failed to generate valid tasks.\n")
@@ -715,7 +788,12 @@ def main(argv: list[str] | None = None) -> int:
 
     print(output)
     if args.append and backlog_path:
-        is_valid, reason = validate_task_blocks(output)
+        is_valid, reason = validate_task_blocks(
+            output,
+            scope_path=scope_path,
+            discovery_path=discovery_path,
+            repo_dir=repo_dir,
+        )
         if not is_valid:
             sys.stderr.write(f"Error: pre-write validation failed: {reason}\n")
             return 1
