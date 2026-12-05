@@ -642,3 +642,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update `tests/test_cli_wiring.py` to verify `amase defer` subcommand routing and `--help` output.
   - **Files:** `tests/test_cli_wiring.py`
   - **Criteria:** `python3 -m unittest tests/test_cli_wiring.py` exits 0.
+
+- [x] **TASK-132: Print task description header in worker terminal**
+  - **Goal:** Update `scripts/dispatch-worker.sh` to extract Title, Goal, and Files from `.amase-task-prompt.txt`, set a short title in the terminal tab, and print a 3-line task header inside the worker terminal, with unit tests in `tests/test_cli_wiring.py`.
+  - **Files:** `scripts/dispatch-worker.sh`, `tests/test_cli_wiring.py`
+  - **Criteria:** `bash -n scripts/dispatch-worker.sh && python3 -m unittest tests/test_cli_wiring.py` exits 0.
