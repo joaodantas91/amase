@@ -142,7 +142,7 @@ class TestProjectManager(unittest.TestCase):
             capture_output=True, text=True, check=False,
         )
         self.assertEqual(help_res.returncode, 0)
-        for flag in ("--objective", "--backlog", "--scope", "--status", "--remove", "--dry-run"):
+        for flag in ("--objective", "--backlog", "--scope", "--status", "--remove", "--split", "--dry-run"):
             self.assertIn(flag, help_res.stdout)
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -306,6 +306,131 @@ class TestProjectManager(unittest.TestCase):
                 capture_output=True, text=True, check=False,
             )
             self.assertNotEqual(missing_res.returncode, 0)
+
+    def test_split_backlog_task_dry_run_and_guards(self):
+        pm_script = os.path.join(SCRIPTS_DIR, "pm.py")
+        initial_backlog = textwrap.dedent("""\
+        # Backlog
+
+        - [x] **TASK-01: Completed task**
+          - **Goal:** Already done.
+          - **Files:** scripts/pm.py
+          - **Criteria:** exit 0
+
+        - [ ] **TASK-02: Oversized failed task**
+          - **Goal:** Implement and test feature X.
+          - **Files:** scripts/pm.py, tests/test_pm.py
+          - **Criteria:** python3 -m unittest tests/test_pm.py
+
+        - [ ] **TASK-03: Remaining pending task**
+          - **Goal:** Keep this one.
+          - **Files:** scripts/status.py
+          - **Criteria:** exit 0
+        """)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+            with open(backlog_path, "w") as f:
+                f.write(initial_backlog)
+
+            # Dry-run should preview 2 atomic sub-tasks without modifying BACKLOG.md
+            dry_res = subprocess.run(
+                [sys.executable, pm_script, "--backlog", backlog_path, "--repo", tmpdir, "--split", "TASK-02", "--dry-run"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(dry_res.returncode, 0)
+            self.assertIn("**TASK-04:", dry_res.stdout)
+            self.assertIn("**TASK-05:", dry_res.stdout)
+            ok, reason = pm.validate_task_blocks(dry_res.stdout)
+            self.assertTrue(ok, msg=reason)
+            with open(backlog_path, "r") as f:
+                self.assertEqual(f.read(), initial_backlog)
+
+            # Refuse splitting completed TASK-01
+            done_res = subprocess.run(
+                [sys.executable, pm_script, "--backlog", backlog_path, "--split", "TASK-01"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(done_res.returncode, 0)
+
+            # Fail when TASK-99 does not exist
+            missing_res = subprocess.run(
+                [sys.executable, pm_script, "--backlog", backlog_path, "--split", "TASK-99"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(missing_res.returncode, 0)
+
+    def test_split_backlog_task_replaces_in_place_and_handles_empty_llm(self):
+        initial_backlog = textwrap.dedent("""\
+        # Backlog
+
+        - [x] **TASK-01: Completed task**
+          - **Goal:** Already done.
+          - **Files:** scripts/pm.py
+          - **Criteria:** exit 0
+
+        - [ ] **TASK-02: Oversized failed task**
+          - **Goal:** Implement and test feature X.
+          - **Files:** scripts/pm.py, tests/test_pm.py
+          - **Criteria:** python3 -m unittest tests/test_pm.py
+
+        - [ ] **TASK-03: Remaining pending task**
+          - **Goal:** Keep this one.
+          - **Files:** scripts/status.py
+          - **Criteria:** exit 0
+        """)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+            scope_path = os.path.join(tmpdir, "scope.md")
+            with open(backlog_path, "w") as f:
+                f.write(initial_backlog)
+            with open(scope_path, "w") as f:
+                f.write("Allowed: scripts/, tests/\n")
+
+            # Empty LLM output must fail without modifying BACKLOG.md
+            with patch("pm.scout.list_repo_files", return_value=["scripts/pm.py", "tests/test_pm.py"]), \
+                 patch("pm.query_fleet", return_value=""), \
+                 patch("pm.get_last_usage", return_value={"model": "scout-fleet", "tokens_in": 10, "tokens_out": 0}), \
+                 patch("pm.record_telemetry"):
+                rc = pm.main(["--split", "TASK-02", "--backlog", backlog_path, "--scope", scope_path, "--repo", tmpdir])
+            self.assertEqual(rc, 1)
+            with open(backlog_path, "r") as f:
+                self.assertEqual(f.read(), initial_backlog)
+
+            # Valid LLM split replaces TASK-02 in-place with sequential TASK-04 & TASK-05
+            llm_reply = textwrap.dedent("""
+            - [ ] **TASK-XX: Implement core slice for feature X**
+              - **Goal:** Add core helper for feature X.
+              - **Files:** scripts/pm.py
+              - **Criteria:** python3 -m py_compile scripts/pm.py
+
+            - [ ] **TASK-XX: Add unit tests for feature X**
+              - **Goal:** Verify feature X edge cases.
+              - **Files:** tests/test_pm.py
+              - **Criteria:** python3 -m unittest tests/test_pm.py
+            """).strip()
+
+            with patch("pm.scout.list_repo_files", return_value=["scripts/pm.py", "tests/test_pm.py"]), \
+                 patch("pm.query_fleet", return_value=llm_reply) as mock_fleet, \
+                 patch("pm.get_last_usage", return_value={"model": "scout-fleet", "tokens_in": 100, "tokens_out": 60}), \
+                 patch("pm.record_telemetry") as mock_telemetry:
+                rc = pm.main(["--split", "2", "--backlog", backlog_path, "--scope", scope_path, "--repo", tmpdir])
+
+            self.assertEqual(rc, 0)
+            mock_fleet.assert_called_once()
+            mock_telemetry.assert_called_once()
+            self.assertEqual(mock_telemetry.call_args.kwargs["task_id"], "TASK-02")
+            self.assertEqual(mock_telemetry.call_args.kwargs["status"], "split")
+
+            with open(backlog_path, "r") as f:
+                updated = f.read()
+            self.assertNotIn("TASK-02: Oversized failed task", updated)
+            self.assertIn("TASK-01: Completed task", updated)
+            self.assertIn("TASK-04: Implement core slice for feature X", updated)
+            self.assertIn("TASK-05: Add unit tests for feature X", updated)
+            self.assertIn("TASK-03: Remaining pending task", updated)
+            self.assertLess(updated.index("TASK-04:"), updated.index("TASK-03:"))
 
 
 if __name__ == "__main__":

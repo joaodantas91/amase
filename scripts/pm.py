@@ -53,14 +53,13 @@ def collect_status_summary(repo_dir: str, status_input: str = "") -> str:
     return "\n".join(lines)
 
 
-def build_decomposition_prompt(
-    objective: str,
+def _collect_prompt_context(
     backlog_path: str = "",
     scope_path: str = "",
     status_input: str = "",
     repo_dir: str = ".",
-) -> str:
-    """Assemble a compact prompt grounded in objective, status, scope, backlog, and git ls-files."""
+) -> tuple[int, str]:
+    """Assemble shared status, scope, repo files, and backlog context sections."""
     scope = scout._read_slice(scope_path, max_chars=1500)
     full_backlog = scout._read_slice(backlog_path, max_chars=200000)
     status_summary = collect_status_summary(repo_dir, status_input)
@@ -89,6 +88,24 @@ def build_decomposition_prompt(
         if recent_titles else ""
     )
     backlog_section = f"\nRECENT BACKLOG:\n{backlog_tail}\n" if backlog_tail else ""
+    context_sections = f"{status_section}{scope_section}{files_section}{existing_section}{backlog_section}"
+    return next_num, context_sections
+
+
+def build_decomposition_prompt(
+    objective: str,
+    backlog_path: str = "",
+    scope_path: str = "",
+    status_input: str = "",
+    repo_dir: str = ".",
+) -> str:
+    """Assemble a compact prompt grounded in objective, status, scope, backlog, and git ls-files."""
+    next_num, context_sections = _collect_prompt_context(
+        backlog_path=backlog_path,
+        scope_path=scope_path,
+        status_input=status_input,
+        repo_dir=repo_dir,
+    )
 
     return f"""You are the Project Manager (pm) persona.
 Decompose the user objective into minimal, atomic, verifiable vertical-slice tasks (max 2 files per task).
@@ -97,8 +114,39 @@ Strictly obey PROJECT SCOPE BOUNDARIES, reference real paths from EXISTING REPOS
 
 USER OBJECTIVE:
 {objective.strip()}
-{status_section}{scope_section}{files_section}{existing_section}{backlog_section}
+{context_sections}
 Respond ONLY with markdown tasks in this exact format:
+- [ ] **TASK-{next_num:02d}: <Title>**
+  - **Goal:** <Goal in 1 sentence>
+  - **Files:** <Exact target files (max 2)>
+  - **Criteria:** <Deterministic command/test verification exiting 0>
+"""
+
+
+def build_split_prompt(
+    task_block: str,
+    backlog_path: str = "",
+    scope_path: str = "",
+    status_input: str = "",
+    repo_dir: str = ".",
+) -> str:
+    """Assemble a compact prompt to decompose a failed backlog task into smaller atomic sub-tasks."""
+    next_num, context_sections = _collect_prompt_context(
+        backlog_path=backlog_path,
+        scope_path=scope_path,
+        status_input=status_input,
+        repo_dir=repo_dir,
+    )
+
+    return f"""You are the Project Manager (pm) persona.
+The following backlog task failed during execution and must be split into 2-3 smaller, atomic, independently verifiable vertical-slice sub-tasks (max 2 files per sub-task).
+Start numbering new sub-tasks at TASK-{next_num:02d}.
+Strictly obey PROJECT SCOPE BOUNDARIES, reference real paths from EXISTING REPOSITORY FILES (or allowed new modules/tests), and do NOT duplicate EXISTING BACKLOG TITLES.
+
+FAILED BACKLOG TASK TO SPLIT:
+{task_block.strip()}
+{context_sections}
+Respond ONLY with 2-3 smaller markdown tasks in this exact format:
 - [ ] **TASK-{next_num:02d}: <Title>**
   - **Goal:** <Goal in 1 sentence>
   - **Files:** <Exact target files (max 2)>
@@ -181,18 +229,24 @@ def validate_task_blocks(blocks_text: str) -> tuple[bool, str]:
     return True, ""
 
 
-def remove_pending_task(
-    backlog_path: str, task_id: str, dry_run: bool = False
-) -> tuple[bool, str]:
-    """Delete a pending TASK-XX block from backlog_path; refuse completed or missing tasks."""
+def _normalize_task_id(task_id: str) -> str:
+    """Normalize a raw TASK_ID input (e.g. '2' -> 'TASK-02')."""
     norm_id = task_id.strip().upper()
     if re.fullmatch(r"\d+", norm_id):
-        norm_id = f"TASK-{norm_id}"
+        norm_id = f"TASK-{int(norm_id):02d}"
+    return norm_id
+
+
+def _find_pending_task_span(
+    backlog_path: str, task_id: str, action: str = "modified"
+) -> tuple[bool, str, dict | None]:
+    """Locate a pending TASK-XX block's line span in backlog_path."""
+    norm_id = _normalize_task_id(task_id)
     if not norm_id:
-        return False, "empty TASK_ID"
+        return False, "empty TASK_ID", None
 
     if not os.path.isfile(backlog_path):
-        return False, f"Backlog file not found: {backlog_path}"
+        return False, f"Backlog file not found: {backlog_path}", None
 
     with open(backlog_path, "r") as f:
         lines = f.read().splitlines(keepends=True)
@@ -206,22 +260,41 @@ def remove_pending_task(
             start = idx
             break
         if done_pat.match(line):
-            return False, f"Task {norm_id} is already completed and cannot be removed."
+            return False, f"Task {norm_id} is already completed and cannot be {action}.", None
 
     if start is None:
-        return False, f"Pending task {norm_id} not found in {backlog_path}."
+        return False, f"Pending task {norm_id} not found in {backlog_path}.", None
 
     end = start + 1
     while end < len(lines) and (lines[end].startswith("  ") or lines[end].startswith("\t")):
         end += 1
+    block_text = "".join(lines[start:end]).rstrip("\r\n")
     if end < len(lines) and lines[end].strip() == "":
         end += 1
 
-    if not dry_run:
-        with open(backlog_path, "w") as f:
-            f.write("".join(lines[:start] + lines[end:]))
+    return True, "", {
+        "norm_id": norm_id,
+        "lines": lines,
+        "start": start,
+        "end": end,
+        "block_text": block_text,
+    }
 
-    return True, f"Removed pending task {norm_id}."
+
+def remove_pending_task(
+    backlog_path: str, task_id: str, dry_run: bool = False
+) -> tuple[bool, str]:
+    """Delete a pending TASK-XX block from backlog_path; refuse completed or missing tasks."""
+    ok, msg, span = _find_pending_task_span(backlog_path, task_id, action="removed")
+    if not ok or span is None:
+        return False, msg
+
+    if not dry_run:
+        lines = span["lines"]
+        with open(backlog_path, "w") as f:
+            f.write("".join(lines[:span["start"]] + lines[span["end"]:]))
+
+    return True, f"Removed pending task {span['norm_id']}."
 
 
 def sanitize_decomposed_tasks(
@@ -292,6 +365,92 @@ def build_dry_run_task(
     ])
 
 
+def build_dry_run_split_tasks(
+    block_text: str,
+    backlog_text: str = "",
+    repo_dir: str = ".",
+) -> list[str]:
+    """Build deterministic offline preview sub-tasks when splitting a backlog item."""
+    header_match = re.match(r"^- \[ \] \*\*TASK-[0-9A-Z-]+:?\s*(.*?)\*\*", block_text.strip())
+    raw_title = header_match.group(1).strip() if header_match else "Failed backlog task"
+    base_title = raw_title[:60].strip() or "Failed backlog task"
+
+    files_match = re.search(r"^\s*-\s*\*\*Files:\*\*\s*(.*)$", block_text, flags=re.MULTILINE)
+    file_entries = (
+        [entry.strip() for entry in files_match.group(1).split(",") if entry.strip()]
+        if files_match else []
+    )
+    if not file_entries:
+        file_entries = scout.list_repo_files(repo_dir=repo_dir, limit=2) or ["BACKLOG.md"]
+
+    criteria_match = re.search(r"^\s*-\s*\*\*Criteria:\*\*\s*(.*)$", block_text, flags=re.MULTILINE)
+    criteria = criteria_match.group(1).strip() if criteria_match else ""
+    if not criteria:
+        criteria = ".amase/test-gate.sh passes with exit code 0"
+
+    task_num = next_task_number(backlog_text)
+    part1_files = ", ".join(file_entries[:1])
+    part2_files = ", ".join(file_entries[1:2] or file_entries[:1])
+
+    return [
+        "\n".join([
+            f"- [ ] **TASK-{task_num:02d}: {base_title} (Part 1: core)**",
+            f"  - **Goal:** Implement core slice for {base_title}.",
+            f"  - **Files:** {part1_files}",
+            f"  - **Criteria:** {criteria}",
+        ]),
+        "\n".join([
+            f"- [ ] **TASK-{task_num + 1:02d}: {base_title} (Part 2: verify)**",
+            f"  - **Goal:** Add focused test verification for {base_title}.",
+            f"  - **Files:** {part2_files}",
+            f"  - **Criteria:** {criteria}",
+        ]),
+    ]
+
+
+def _run_pm_fleet_query(
+    user_prompt: str,
+    backlog_text: str,
+    repo_dir: str = ".",
+    task_id: str = "PLANNING",
+    title: str = "AMASE: Project Manager",
+    status_ok: str = "planned",
+) -> list[str]:
+    """Query the free fleet with the pm persona, record telemetry, and sanitize output."""
+    persona_path = os.path.join(ORCHESTRATOR_ROOT, "personas", "pm.md")
+    pm_prompt = scout._read_slice(persona_path, max_chars=4000)
+
+    t0 = time.time()
+    try:
+        content = query_fleet(
+            user_prompt,
+            system_prompt=pm_prompt,
+            model_hint=MODEL,
+            title=title,
+        )
+        duration = int(time.time() - t0)
+        usage = get_last_usage()
+        try:
+            record_telemetry(
+                repo_dir,
+                task_id=task_id,
+                role="pm",
+                model=usage.get("model") or MODEL,
+                duration_seconds=duration,
+                tokens_in=usage.get("tokens_in", 0),
+                tokens_out=usage.get("tokens_out", 0),
+                status=status_ok if content else "empty",
+            )
+        except Exception:
+            pass
+        if not content:
+            return []
+        return sanitize_decomposed_tasks(content, backlog_text=backlog_text)
+    except Exception as exc:
+        sys.stderr.write(f"PM decomposition failed: {exc}\n")
+        return []
+
+
 def decompose_objective(
     objective: str,
     backlog_path: str = "",
@@ -300,8 +459,6 @@ def decompose_objective(
     repo_dir: str = ".",
 ) -> str:
     """Query the free fleet with the pm persona and return sanitized 1-3 task blocks."""
-    persona_path = os.path.join(ORCHESTRATOR_ROOT, "personas", "pm.md")
-    pm_prompt = scout._read_slice(persona_path, max_chars=4000)
     user_prompt = build_decomposition_prompt(
         objective=objective,
         backlog_path=backlog_path,
@@ -309,38 +466,74 @@ def decompose_objective(
         status_input=status_input,
         repo_dir=repo_dir,
     )
+    backlog_text = scout._read_slice(backlog_path, max_chars=200000)
+    tasks = _run_pm_fleet_query(
+        user_prompt,
+        backlog_text=backlog_text,
+        repo_dir=repo_dir,
+        task_id="PLANNING",
+        title="AMASE: Project Manager",
+        status_ok="planned",
+    )
+    return "\n\n".join(tasks)
 
-    t0 = time.time()
-    try:
-        content = query_fleet(
-            user_prompt,
-            system_prompt=pm_prompt,
-            model_hint=MODEL,
-            title="AMASE: Project Manager",
+
+def split_backlog_task(
+    backlog_path: str,
+    task_id: str,
+    scope_path: str = "",
+    status_input: str = "",
+    repo_dir: str = ".",
+    dry_run: bool = False,
+) -> tuple[bool, str]:
+    """Decompose a pending backlog item into smaller atomic sub-tasks and replace it in-place."""
+    ok, msg, span = _find_pending_task_span(backlog_path, task_id, action="split")
+    if not ok or span is None:
+        return False, msg
+
+    lines = span["lines"]
+    backlog_text = "".join(lines)
+
+    if dry_run:
+        tasks = build_dry_run_split_tasks(
+            span["block_text"],
+            backlog_text=backlog_text,
+            repo_dir=repo_dir,
         )
-        duration = int(time.time() - t0)
-        usage = get_last_usage()
-        try:
-            record_telemetry(
-                repo_dir,
-                task_id="PLANNING",
-                role="pm",
-                model=usage.get("model") or MODEL,
-                duration_seconds=duration,
-                tokens_in=usage.get("tokens_in", 0),
-                tokens_out=usage.get("tokens_out", 0),
-                status="planned" if content else "empty",
-            )
-        except Exception:
-            pass
-        if not content:
-            return ""
-        backlog_text = scout._read_slice(backlog_path, max_chars=200000)
-        tasks = sanitize_decomposed_tasks(content, backlog_text=backlog_text)
-        return "\n\n".join(tasks)
-    except Exception as exc:
-        sys.stderr.write(f"PM decomposition failed: {exc}\n")
-        return ""
+        return True, "\n\n".join(tasks)
+
+    user_prompt = build_split_prompt(
+        task_block=span["block_text"],
+        backlog_path=backlog_path,
+        scope_path=scope_path,
+        status_input=status_input,
+        repo_dir=repo_dir,
+    )
+    tasks = _run_pm_fleet_query(
+        user_prompt,
+        backlog_text=backlog_text,
+        repo_dir=repo_dir,
+        task_id=span["norm_id"],
+        title="AMASE: Project Manager (Split)",
+        status_ok="split",
+    )
+    if not tasks:
+        return False, f"Project Manager failed to split {span['norm_id']} into valid sub-tasks."
+
+    output = "\n\n".join(tasks)
+    is_valid, reason = validate_task_blocks(output)
+    if not is_valid:
+        return False, f"pre-write validation failed: {reason}"
+
+    had_trailing_blank = (
+        span["end"] > span["start"]
+        and lines[span["end"] - 1].strip() == ""
+    )
+    replacement = output + ("\n\n" if had_trailing_blank or span["end"] < len(lines) else "\n")
+    with open(backlog_path, "w") as f:
+        f.write("".join(lines[:span["start"]]) + replacement + "".join(lines[span["end"]:]))
+
+    return True, output
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -355,6 +548,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--status", default="", help="Project status summary text or file path")
     parser.add_argument("--append", action="store_true", help="Append decomposed tasks to --backlog")
     parser.add_argument("--remove", metavar="TASK_ID", help="Remove a pending task by TASK_ID from --backlog")
+    parser.add_argument("--split", metavar="TASK_ID", help="Split a failed pending task by TASK_ID into smaller atomic sub-tasks")
     parser.add_argument("--dry-run", action="store_true", help="Preview formatted TASK-XX block without LLM call or file writes")
     args = parser.parse_args(argv)
 
@@ -371,8 +565,23 @@ def main(argv: list[str] | None = None) -> int:
         print(msg)
         return 0
 
+    if args.split:
+        ok, msg = split_backlog_task(
+            backlog_path,
+            args.split,
+            scope_path=scope_path,
+            status_input=args.status,
+            repo_dir=repo_dir,
+            dry_run=args.dry_run,
+        )
+        if not ok:
+            sys.stderr.write(f"Error: {msg}\n")
+            return 1
+        print(msg)
+        return 0
+
     if not objective and not args.dry_run:
-        sys.stderr.write("Error: --objective is required unless --dry-run or --remove is specified.\n")
+        sys.stderr.write("Error: --objective is required unless --dry-run, --remove, or --split is specified.\n")
         return 2
 
     if args.dry_run:
