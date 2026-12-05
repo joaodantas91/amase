@@ -307,5 +307,46 @@ class TestFleetDirectYamlDispatch(unittest.TestCase):
         self.assertEqual(parsed["router_settings"]["model_group_alias"]["gpt-4o"], "coding-fleet")
 
 
+class TestFleetBinaryResolution(unittest.TestCase):
+    def test_resolve_bin_prefers_env_var(self):
+        with patch.dict(os.environ, {"AGY_BIN": "/custom/bin/agy"}, clear=False):
+            with patch("shutil.which", return_value="/usr/bin/agy") as mock_which:
+                self.assertEqual(fleet._resolve_bin("AGY_BIN", "agy", "~/.local/bin/agy"), "/custom/bin/agy")
+                mock_which.assert_not_called()
+
+    def test_resolve_bin_uses_shutil_which(self):
+        env = {k: v for k, v in os.environ.items() if k != "OPENCODE_BIN"}
+        with patch.dict(os.environ, env, clear=True):
+            with patch("shutil.which", return_value="/usr/local/bin/opencode"):
+                self.assertEqual(
+                    fleet._resolve_bin("OPENCODE_BIN", "opencode", "~/.bun/bin/opencode"),
+                    "/usr/local/bin/opencode",
+                )
+
+    def test_resolve_bin_falls_back_to_expanduser(self):
+        env = {k: v for k, v in os.environ.items() if k != "AGY_BIN"}
+        env["HOME"] = "/tmp/otheruser"
+        with patch.dict(os.environ, env, clear=True):
+            with patch("shutil.which", return_value=None):
+                resolved = fleet._resolve_bin("AGY_BIN", "agy", "~/.local/bin/agy")
+                self.assertEqual(resolved, "/tmp/otheruser/.local/bin/agy")
+                self.assertNotIn("/home/joao", resolved)
+
+    def test_get_models_calls_agy_models(self):
+        mock_res = MagicMock(returncode=0, stdout=json.dumps([{"model": "gemini-pro"}]))
+        with patch.object(fleet, "_load_cache", return_value=None), \
+             patch.object(fleet, "_save_cache"), \
+             patch.object(fleet, "_resolve_bin", return_value="/usr/bin/agy"), \
+             patch("os.path.exists", return_value=True), \
+             patch("os.access", return_value=True), \
+             patch("subprocess.run", return_value=mock_res) as mock_run:
+            models = fleet.get_models()
+            self.assertIn("gemini-pro", models)
+            mock_run.assert_called_once_with(
+                ["/usr/bin/agy", "models", "--output-format", "json"],
+                capture_output=True, text=True, timeout=15,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

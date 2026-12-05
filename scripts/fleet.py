@@ -11,6 +11,7 @@ Headless, fast, zero GUI tab popups.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -22,7 +23,18 @@ try:
 except ImportError:
     yaml = None
 
-OPENCODE_BIN = os.getenv("OPENCODE_BIN", "/home/joao/.bun/bin/opencode")
+def _resolve_bin(env_var: str, binary_name: str, fallback_path: str) -> str:
+    """Resolve a CLI binary from env var, PATH (shutil.which), or expanded fallback."""
+    env_val = os.getenv(env_var)
+    if env_val:
+        return env_val
+    which_val = shutil.which(binary_name)
+    if which_val:
+        return which_val
+    return os.path.expanduser(fallback_path)
+
+
+OPENCODE_BIN = _resolve_bin("OPENCODE_BIN", "opencode", "~/.bun/bin/opencode")
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 GITHUB_MODELS_URL = os.getenv("GITHUB_MODELS_URL", "https://models.github.ai/inference/chat/completions")
 GROQ_API_URL = os.getenv("GROQ_API_URL", "https://api.groq.com/openai/v1/chat/completions")
@@ -94,10 +106,10 @@ def get_models() -> list[str]:
     # Live discovery: scan agy models if agy is available
     agy_models: list[str] = []
     try:
-        agy_bin = os.getenv("AGY_BIN", "/home/joao/.local/bin/agy")
+        agy_bin = _resolve_bin("AGY_BIN", "agy", "~/.local/bin/agy")
         if os.path.exists(agy_bin) and os.access(agy_bin, os.X_OK):
             res = subprocess.run(
-                [agy_bin, "list", "--output-format", "json"],
+                [agy_bin, "models", "--output-format", "json"],
                 capture_output=True, text=True, timeout=15
             )
             if res.returncode == 0 and res.stdout.strip():
@@ -721,7 +733,7 @@ def query_fleet(prompt: str, system_prompt: str = "", model_hint: str = None, ti
             except Exception:
                 pass
     if use_pro:
-        agy_bin = os.getenv("AGY_BIN", "/home/joao/.local/bin/agy")
+        agy_bin = _resolve_bin("AGY_BIN", "agy", "~/.local/bin/agy")
         if os.path.exists(agy_bin) and os.access(agy_bin, os.X_OK):
             pro_model = _resolve_pro_model(model_hint)
             combined_prompt = f"{system_prompt}\n\n{prompt}" if system_prompt else prompt
