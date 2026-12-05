@@ -598,6 +598,139 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             line_count = sum(1 for _ in f)
         self.assertLessEqual(line_count, 220, f"README.md has {line_count} lines, expected <= 220")
 
+    def _init_temp_worktree(self, base_dir: str, task_id: str) -> str:
+        worktree = os.path.join(base_dir, ".worktrees", task_id)
+        os.makedirs(worktree, exist_ok=True)
+        for cmd in (
+            ["git", "init"],
+            ["git", "config", "user.email", "test@example.com"],
+            ["git", "config", "user.name", "Test"],
+        ):
+            subprocess.run(cmd, cwd=worktree, check=True, capture_output=True)
+        with open(os.path.join(worktree, "README.md"), "w", encoding="utf-8") as f:
+            f.write("init\n")
+        subprocess.run(["git", "add", "README.md"], cwd=worktree, check=True, capture_output=True)
+        init_env = os.environ.copy()
+        init_env["GIT_AUTHOR_DATE"] = "2020-01-01T00:00:00Z"
+        init_env["GIT_COMMITTER_DATE"] = "2020-01-01T00:00:00Z"
+        subprocess.run(["git", "commit", "-m", "init"], cwd=worktree, env=init_env, check=True, capture_output=True)
+        return worktree
+
+    def test_dispatch_worker_prints_three_line_task_header_from_prompt(self):
+        dispatch_script = os.path.join(REPO_ROOT, "scripts", "dispatch-worker.sh")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            worktree = self._init_temp_worktree(tmpdir, "TASK-132")
+            mock_opencode = os.path.join(tmpdir, "mock-opencode")
+            with open(mock_opencode, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    "echo 'done' > work.txt\n"
+                    "git add work.txt && git commit -m 'feat(TASK-132): mock commit' >/dev/null 2>&1\n"
+                )
+            os.chmod(mock_opencode, 0o755)
+
+            prompt = (
+                "- [ ] **TASK-132: Print task description header in worker terminal**\n"
+                "  - **Goal:** Extract Title, Goal, and Files from .amase-task-prompt.txt.\n"
+                "  - **Files:** `scripts/dispatch-worker.sh`, `tests/test_cli_wiring.py`"
+            )
+            env = os.environ.copy()
+            env["AMASE_GUI_TAB"] = "0"
+            env["OPENCODE_BIN"] = mock_opencode
+
+            res = subprocess.run(
+                ["bash", dispatch_script, worktree, prompt, "opencode/beam-free"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+            header_path = os.path.join(worktree, ".amase-task-header.txt")
+            self.assertTrue(os.path.exists(header_path))
+            with open(header_path, "r", encoding="utf-8") as f:
+                header_lines = f.read().splitlines()
+            self.assertEqual(len(header_lines), 3, header_lines)
+            self.assertEqual(header_lines[0], "Title: Print task description header in worker terminal")
+            self.assertEqual(header_lines[1], "Goal:  Extract Title, Goal, and Files from .amase-task-prompt.txt.")
+            self.assertEqual(header_lines[2], "Files: scripts/dispatch-worker.sh, tests/test_cli_wiring.py")
+
+            log_path = os.path.join(worktree, ".amase-worker.log")
+            with open(log_path, "r", encoding="utf-8") as f:
+                log_text = f.read()
+            for line in header_lines:
+                self.assertIn(line, log_text)
+
+    def test_dispatch_worker_sets_short_terminal_tab_title_and_fallback_header(self):
+        dispatch_script = os.path.join(REPO_ROOT, "scripts", "dispatch-worker.sh")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            worktree = self._init_temp_worktree(tmpdir, "TASK-999")
+            mock_opencode = os.path.join(tmpdir, "mock-opencode")
+            with open(mock_opencode, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    "echo 'done' > work.txt\n"
+                    "git add work.txt && git commit -m 'feat(TASK-999): mock commit' >/dev/null 2>&1\n"
+                )
+            os.chmod(mock_opencode, 0o755)
+
+            term_args_log = os.path.join(tmpdir, "term-args.txt")
+            mock_ptyxis = os.path.join(tmpdir, "ptyxis")
+            with open(mock_ptyxis, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    f"printf '%s\\n' \"$@\" > {term_args_log!r}\n"
+                    "while [[ $# -gt 0 && \"$1\" != \"--\" ]]; do shift; done\n"
+                    "shift\n"
+                    "exec \"$@\" >/dev/null 2>&1\n"
+                )
+            os.chmod(mock_ptyxis, 0o755)
+
+            prompt = (
+                "Read .amase-rules.md and implement task TASK-999: "
+                "**TASK-999: Very long task description that should be truncated cleanly in the terminal tab title**. "
+                "Verify all tests pass with exit code 0. When finished, commit your changes with git."
+            )
+            env = os.environ.copy()
+            env["AMASE_GUI_TAB"] = "1"
+            env["DISPLAY"] = ":0"
+            env["AMASE_TERMINAL"] = mock_ptyxis
+            env["OPENCODE_BIN"] = mock_opencode
+
+            res = subprocess.run(
+                ["bash", dispatch_script, worktree, prompt, "opencode/beam-free"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+            with open(term_args_log, "r", encoding="utf-8") as f:
+                term_args = f.read().splitlines()
+            title_args = [a for a in term_args if a.startswith("--title=")]
+            self.assertTrue(title_args, f"Expected --title= arg in {term_args}")
+            tab_title = title_args[0].split("=", 1)[1]
+            self.assertTrue(tab_title.startswith("AMASE: TASK-999 - "), tab_title)
+            self.assertTrue(tab_title.endswith("..."), tab_title)
+            self.assertLessEqual(len(tab_title), 60)
+
+            with open(os.path.join(worktree, ".amase-task-header.txt"), "r", encoding="utf-8") as f:
+                header_lines = f.read().splitlines()
+            self.assertEqual(len(header_lines), 3, header_lines)
+            self.assertEqual(
+                header_lines[0],
+                "Title: Very long task description that should be truncated cleanly in the terminal tab title",
+            )
+            self.assertEqual(
+                header_lines[1],
+                "Goal:  Very long task description that should be truncated cleanly in the terminal tab title",
+            )
+            self.assertEqual(header_lines[2], "Files: (not specified)")
+
 
 if __name__ == "__main__":
     unittest.main()

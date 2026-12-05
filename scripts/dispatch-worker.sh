@@ -17,7 +17,7 @@ if [[ -z "$WORKTREE" || -z "$TASK_PROMPT" ]]; then
   exit 1
 fi
 
-OPENCODE_BIN="/home/joao/.bun/bin/opencode"
+OPENCODE_BIN="${OPENCODE_BIN:-/home/joao/.bun/bin/opencode}"
 AGY_BIN="$(command -v agy || echo "/home/joao/.local/bin/agy")"
 ORCHESTRATOR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -210,6 +210,15 @@ MODELS=("$@")
 cd "$WORKTREE"
 tty > "$WORKTREE/.amase-tty" 2>/dev/null || true
 
+if [[ -f "$WORKTREE/.amase-tab-title" && -t 1 ]]; then
+  printf '\033]0;%s\007' "$(cat "$WORKTREE/.amase-tab-title")"
+fi
+if [[ -f "$WORKTREE/.amase-task-header.txt" ]]; then
+  echo "=========================================================="
+  cat "$WORKTREE/.amase-task-header.txt"
+  echo "=========================================================="
+fi
+
 PREV_FAIL_ERROR=""
 
 for MODEL in "${MODELS[@]}"; do
@@ -261,12 +270,12 @@ for MODEL in "${MODELS[@]}"; do
     if [[ -f "$ORCHESTRATOR_DIR/scripts/stream_filter.py" ]]; then
       "${AGY_RUN[@]}" 2>&1 | python3 -u "$ORCHESTRATOR_DIR/scripts/stream_filter.py" "$LOG_FILE" &
     else
-      "${AGY_RUN[@]}" 2>&1 | tee "$LOG_FILE" &
+      "${AGY_RUN[@]}" 2>&1 | tee -a "$LOG_FILE" &
     fi
   elif command -v stdbuf >/dev/null 2>&1; then
-    timeout --kill-after=5s 120s stdbuf -oL -eL "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee "$LOG_FILE" &
+    timeout --kill-after=5s 120s stdbuf -oL -eL "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" &
   else
-    timeout --kill-after=5s 120s "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee "$LOG_FILE" &
+    timeout --kill-after=5s 120s "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" &
   fi
   WORKER_PID=$!
 
@@ -423,6 +432,63 @@ chmod +x "$RUNNER_SCRIPT"
 export AGY_BIN
 echo "$TASK_PROMPT. CRITICAL: Work strictly inside current directory ($WORKTREE). NEVER edit or git commit in the parent repo ($ORCHESTRATOR_DIR). When finished, commit changes with git." > "$WORKTREE/.amase-task-prompt.txt"
 
+HEADER_FILE="$WORKTREE/.amase-task-header.txt"
+TAB_TITLE_FILE="$WORKTREE/.amase-tab-title"
+python3 - "$WORKTREE/.amase-task-prompt.txt" "$HEADER_FILE" "$TAB_TITLE_FILE" "$TASK_NAME" <<'PYEOF'
+import re, sys
+
+prompt_path, header_path, tab_path, task_name = sys.argv[1:5]
+with open(prompt_path, "r", encoding="utf-8", errors="replace") as f:
+    raw = f.read()
+
+cleaned = re.split(r"\.\s*CRITICAL:", raw, maxsplit=1)[0].strip()
+
+def _clean_field(val: str) -> str:
+    val = val.replace("`", "")
+    val = re.sub(r"\*\*(.*?)\*\*", r"\1", val)
+    return " ".join(val.split())
+
+title_m = re.search(r"(?im)^(?:\s*[-*]\s*)?(?:\*\*)?Title:(?:\*\*)?\s*(.+)$", cleaned)
+goal_m = re.search(r"(?im)^(?:\s*[-*]\s*)?(?:\*\*)?Goal:(?:\*\*)?\s*(.+)$", cleaned)
+files_m = re.search(r"(?im)^(?:\s*[-*]\s*)?(?:\*\*)?Files:(?:\*\*)?\s*(.+)$", cleaned)
+
+title = _clean_field(title_m.group(1)) if title_m else ""
+if not title:
+    m = re.search(
+        r"(?:implement\s+task\s+[A-Z0-9-]+:\s*|-\s*\[[ x]\]\s*)(.+?)(?:\.\s+Verify\b|\.\s+When\b|\n|$)",
+        cleaned,
+        re.IGNORECASE,
+    )
+    candidate = m.group(1) if m else (cleaned.splitlines()[0] if cleaned else task_name)
+    candidate = _clean_field(candidate)
+    dup = re.match(r"^([A-Z]+-\d+):\s*(.+)$", candidate)
+    if dup and dup.group(1).upper() == task_name.upper():
+        candidate = dup.group(2).strip()
+    title = candidate or task_name
+
+goal = _clean_field(goal_m.group(1)) if goal_m else title
+files = _clean_field(files_m.group(1)) if files_m else "(not specified)"
+
+short_desc = title
+dup = re.match(r"^([A-Z]+-\d+):\s*(.+)$", short_desc)
+if dup and dup.group(1).upper() == task_name.upper():
+    short_desc = dup.group(2).strip()
+if len(short_desc) > 42:
+    short_desc = short_desc[:39].rstrip() + "..."
+tab_title = f"AMASE: {task_name} - {short_desc}" if short_desc and short_desc != task_name else f"AMASE: {task_name}"
+
+with open(header_path, "w", encoding="utf-8") as f:
+    f.write(f"Title: {title}\nGoal:  {goal}\nFiles: {files}\n")
+
+with open(tab_path, "w", encoding="utf-8") as f:
+    f.write(tab_title)
+PYEOF
+
+TAB_TITLE="AMASE: $TASK_NAME"
+if [[ -f "$TAB_TITLE_FILE" ]]; then
+  TAB_TITLE=$(cat "$TAB_TITLE_FILE")
+fi
+
 echo "========================================================"
 echo "[+] AMASE Worker Dispatch (Single Tab Mode)"
 echo "[+] Worktree: $WORKTREE"
@@ -436,28 +502,28 @@ launch_worker_ui() {
   case "$term_name" in
     ptyxis)
       # Try tab in active window; if no active window, open in new window
-      if ! "$TERMINAL_BIN" --tab --working-directory="$WORKTREE" --title="AMASE: $TASK_NAME" -- "$RUNNER_SCRIPT" "$@" 2>/dev/null; then
-        "$TERMINAL_BIN" --new-window --working-directory="$WORKTREE" --title="AMASE: $TASK_NAME" -- "$RUNNER_SCRIPT" "$@" &
+      if ! "$TERMINAL_BIN" --tab --working-directory="$WORKTREE" --title="$TAB_TITLE" -- "$RUNNER_SCRIPT" "$@" 2>/dev/null; then
+        "$TERMINAL_BIN" --new-window --working-directory="$WORKTREE" --title="$TAB_TITLE" -- "$RUNNER_SCRIPT" "$@" &
       fi
       ;;
     gnome-terminal)
-      "$TERMINAL_BIN" --tab --working-directory="$WORKTREE" --title="AMASE: $TASK_NAME" -- "$RUNNER_SCRIPT" "$@" 2>/dev/null || \
-      "$TERMINAL_BIN" --window --working-directory="$WORKTREE" --title="AMASE: $TASK_NAME" -- "$RUNNER_SCRIPT" "$@" &
+      "$TERMINAL_BIN" --tab --working-directory="$WORKTREE" --title="$TAB_TITLE" -- "$RUNNER_SCRIPT" "$@" 2>/dev/null || \
+      "$TERMINAL_BIN" --window --working-directory="$WORKTREE" --title="$TAB_TITLE" -- "$RUNNER_SCRIPT" "$@" &
       ;;
     kitty)
-      "$TERMINAL_BIN" --directory="$WORKTREE" --title="AMASE: $TASK_NAME" "$RUNNER_SCRIPT" "$@" &
+      "$TERMINAL_BIN" --directory="$WORKTREE" --title="$TAB_TITLE" "$RUNNER_SCRIPT" "$@" &
       ;;
     alacritty)
-      "$TERMINAL_BIN" --working-directory="$WORKTREE" --title="AMASE: $TASK_NAME" -e "$RUNNER_SCRIPT" "$@" &
+      "$TERMINAL_BIN" --working-directory="$WORKTREE" --title="$TAB_TITLE" -e "$RUNNER_SCRIPT" "$@" &
       ;;
     wezterm)
       "$TERMINAL_BIN" start --cwd "$WORKTREE" -- "$RUNNER_SCRIPT" "$@" &
       ;;
     konsole)
-      "$TERMINAL_BIN" --workdir="$WORKTREE" -p "tabtitle=AMASE: $TASK_NAME" -e "$RUNNER_SCRIPT" "$@" &
+      "$TERMINAL_BIN" --workdir="$WORKTREE" -p "tabtitle=$TAB_TITLE" -e "$RUNNER_SCRIPT" "$@" &
       ;;
     x-terminal-emulator|xterm)
-      "$TERMINAL_BIN" -T "AMASE: $TASK_NAME" -e "$RUNNER_SCRIPT" "$@" &
+      "$TERMINAL_BIN" -T "$TAB_TITLE" -e "$RUNNER_SCRIPT" "$@" &
       ;;
     *)
       "$RUNNER_SCRIPT" "$@" > "$LOG_FILE" 2>&1 &
