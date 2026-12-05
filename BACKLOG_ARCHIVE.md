@@ -712,3 +712,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update `scripts/prune-prompt.py` to preserve `<!-- nocompress -->` blocks intact during prompt pruning and verify with `tests/test_reviewer.py`.
   - **Files:** `scripts/prune-prompt.py`, `tests/test_reviewer.py`
   - **Criteria:** `python3 -m unittest tests/test_reviewer.py`
+
+- [x] **TASK-146: Group symbols and filter noise in outline-ast**
+  - **Goal:** Update `scripts/outline-ast.py --include-symbols-only` to print each file header once instead of repeating the path on every symbol line, skip private `_`-prefixed constants and `tests/` when `--target-files` and `--filter` are unset, and add unit tests in `tests/test_outline_ast.py`.
+  - **Files:** `scripts/outline-ast.py`, `tests/test_outline_ast.py`
+  - **Criteria:** `python3 -m unittest tests/test_outline_ast.py` exits 0.
