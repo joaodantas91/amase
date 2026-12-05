@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [3.5.0] - 2026-12-05
 ### Added
 - feat(TASK-138): optimize generate-agent prefix cache, DSL boundaries, and local retrospectives
 - feat(TASK-139): gate ui-ux-pro-max skill and deduplicate worktree skills
