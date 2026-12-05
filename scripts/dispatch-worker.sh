@@ -96,11 +96,11 @@ for m in fleet.get_models():
 " 2>/dev/null || true)
     if [[ "${#PRO_MODELS[@]}" -eq 0 ]]; then
       PRO_MODELS=(
-        "agy/gemini-4-hydrogen-medium"
         "agy/gemini-4-hydrogen-low"
+        "agy/gemini-4-hydrogen-medium"
       )
     else
-      PRO_MODELS+=("agy/gemini-4-hydrogen-low")
+      PRO_MODELS=("agy/gemini-4-hydrogen-low" "${PRO_MODELS[@]}")
     fi
     FLEET_MODELS=(
       "${PRO_MODELS[@]}"
