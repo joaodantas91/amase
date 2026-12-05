@@ -7,6 +7,7 @@ Prevents cycling through known-exhausted models and wasting minutes.
 
 import sys
 import os
+import re
 import json
 import time
 import argparse
@@ -15,6 +16,24 @@ from pathlib import Path
 DEFAULT_CACHE_DIR = os.path.expanduser("~/.amase/cache")
 DEFAULT_CACHE_FILE = os.path.join(DEFAULT_CACHE_DIR, "quota.json")
 DEFAULT_TTL_SECONDS = 900  # 15 minutes
+DEFAULT_INVALID_MODEL_TTL_SECONDS = 86400  # 24 hours
+INVALID_MODEL_KEY_PREFIX = "model:"
+
+_INVALID_MODEL_RE = re.compile(
+    r"(invalid[_ ]model|model[_ ]not[_ ]found|ProviderModelNotFoundError|"
+    r"unknown[_ ]model|model.*does not exist|not a valid model|unsupported model)",
+    re.IGNORECASE,
+)
+
+
+def invalid_model_key(model_name: str) -> str:
+    """Return canonical cache key for a negative-cached invalid model."""
+    return f"{INVALID_MODEL_KEY_PREFIX}{model_name.strip()}"
+
+
+def is_invalid_model_error(reason: str) -> bool:
+    """Return True if reason text describes an invalid or missing model error."""
+    return bool(_INVALID_MODEL_RE.search(reason or ""))
 
 
 def normalize_provider(model_name: str) -> str:
@@ -67,39 +86,91 @@ def save_cache(data: dict, cache_file: str = DEFAULT_CACHE_FILE) -> None:
         sys.stderr.write(f"Failed to save quota cache: {e}\n")
 
 
-def check_quota(model_name: str, cache_file: str = DEFAULT_CACHE_FILE) -> tuple[bool, str]:
-    """Returns (is_available, message). If available, returns (True, "")."""
-    provider = normalize_provider(model_name)
-    cache = load_cache(cache_file)
-    entry = cache.get(provider)
+def _remaining_minutes(entry: dict | None, now: float) -> int | None:
+    """Return remaining cooldown minutes if entry is active, else None."""
     if not entry:
-        return True, ""
-
+        return None
     expires_at = entry.get("expires_at", 0)
-    now = time.time()
     if now < expires_at:
         remaining_sec = int(expires_at - now)
-        remaining_min = max(1, (remaining_sec + 59) // 60)
-        reason = entry.get("reason", "quota exhausted")
-        return False, f"Provider '{provider}' quota cooling down ({reason}). {remaining_min}m remaining."
+        return max(1, (remaining_sec + 59) // 60)
+    return None
+
+
+def check_quota(model_name: str, cache_file: str = DEFAULT_CACHE_FILE) -> tuple[bool, str]:
+    """Returns (is_available, message). If available, returns (True, "")."""
+    model = model_name.strip()
+    cache = load_cache(cache_file)
+    now = time.time()
+
+    mkey = invalid_model_key(model)
+    model_entry = cache.get(mkey)
+    model_rem = _remaining_minutes(model_entry, now)
+    if model_rem is not None:
+        reason = model_entry.get("reason", "invalid_model")
+        return False, f"Model '{model}' is negative-cached ({reason}). {model_rem}m remaining."
+
+    provider = normalize_provider(model)
+    prov_entry = cache.get(provider)
+    prov_rem = _remaining_minutes(prov_entry, now)
+    if prov_rem is not None:
+        reason = prov_entry.get("reason", "quota exhausted")
+        return False, f"Provider '{provider}' quota cooling down ({reason}). {prov_rem}m remaining."
+
     return True, ""
 
 
-def record_exhaustion(model_name: str, reason: str = "quota_exhausted", ttl: int = DEFAULT_TTL_SECONDS, cache_file: str = DEFAULT_CACHE_FILE) -> None:
+def record_invalid_model(
+    model_name: str,
+    reason: str = "invalid_model",
+    ttl: int = DEFAULT_INVALID_MODEL_TTL_SECONDS,
+    cache_file: str = DEFAULT_CACHE_FILE,
+) -> None:
+    """Negative-cache an invalid or missing model without blocking its provider pool."""
+    model = model_name.strip()
+    provider = normalize_provider(model)
+    mkey = invalid_model_key(model)
+    cache = load_cache(cache_file)
+    now = time.time()
+    cache[mkey] = {
+        "type": "invalid_model",
+        "provider": provider,
+        "model": model,
+        "exhausted_at": now,
+        "expires_at": now + ttl,
+        "ttl_seconds": ttl,
+        "reason": reason,
+    }
+    save_cache(cache, cache_file)
+    print(f"[i] Negative-cached invalid model '{model}' (ttl: {ttl // 60}m).")
+
+
+def record_exhaustion(
+    model_name: str,
+    reason: str = "quota_exhausted",
+    ttl: int | None = None,
+    cache_file: str = DEFAULT_CACHE_FILE,
+) -> None:
+    if is_invalid_model_error(reason):
+        effective_ttl = DEFAULT_INVALID_MODEL_TTL_SECONDS if ttl is None else ttl
+        record_invalid_model(model_name, reason=reason, ttl=effective_ttl, cache_file=cache_file)
+        return
+
+    effective_ttl = DEFAULT_TTL_SECONDS if ttl is None else ttl
     provider = normalize_provider(model_name)
     cache = load_cache(cache_file)
     now = time.time()
-    expires_at = now + ttl
+    expires_at = now + effective_ttl
     cache[provider] = {
         "provider": provider,
         "model": model_name,
         "exhausted_at": now,
         "expires_at": expires_at,
-        "ttl_seconds": ttl,
+        "ttl_seconds": effective_ttl,
         "reason": reason,
     }
     save_cache(cache, cache_file)
-    print(f"[i] Registered quota exhaustion for provider '{provider}' (cooldown: {ttl // 60}m).")
+    print(f"[i] Registered quota exhaustion for provider '{provider}' (cooldown: {effective_ttl // 60}m).")
 
 
 def clear_cache(provider: str | None = None, cache_file: str = DEFAULT_CACHE_FILE) -> None:
@@ -108,8 +179,10 @@ def clear_cache(provider: str | None = None, cache_file: str = DEFAULT_CACHE_FIL
         return
     if provider:
         cache = load_cache(cache_file)
-        if provider in cache:
-            del cache[provider]
+        mkey = invalid_model_key(provider)
+        target_key = provider if provider in cache else (mkey if mkey in cache else None)
+        if target_key is not None:
+            del cache[target_key]
             save_cache(cache, cache_file)
             print(f"[i] Cleared quota cooldown for '{provider}'.")
         else:
@@ -137,11 +210,12 @@ def print_status(cache_file: str = DEFAULT_CACHE_FILE) -> None:
 
 def main():
     parser = argparse.ArgumentParser(description="AMASE Quota Cache Manager")
-    parser.add_argument("--check", metavar="MODEL", help="Check if model provider is quota-exhausted")
+    parser.add_argument("--check", metavar="MODEL", help="Check if model provider is quota-exhausted or invalid")
     parser.add_argument("--record", metavar="MODEL", help="Record quota exhaustion for model provider")
-    parser.add_argument("--reason", default="rate_limit_exceeded", help="Reason for exhaustion")
-    parser.add_argument("--ttl", type=int, default=DEFAULT_TTL_SECONDS, help="TTL in seconds (default 900s / 15m)")
-    parser.add_argument("--clear", nargs="?", const="", help="Clear cooldown for provider or all")
+    parser.add_argument("--record-invalid", metavar="MODEL", help="Negative-cache an invalid or missing model")
+    parser.add_argument("--reason", default=None, help="Reason for exhaustion or invalid model")
+    parser.add_argument("--ttl", type=int, default=None, help="TTL in seconds (default 900s for quota, 86400s for invalid model)")
+    parser.add_argument("--clear", nargs="?", const="", help="Clear cooldown for provider/model or all")
     parser.add_argument("--status", action="store_true", help="Print active quota cooldowns")
     parser.add_argument("--file", default=DEFAULT_CACHE_FILE, help="Custom cache file path")
 
@@ -150,11 +224,18 @@ def main():
     if args.check:
         avail, msg = check_quota(args.check, args.file)
         if not avail:
-            print(f"[QUOTA_EXHAUSTED] {msg}")
+            prefix = "[INVALID_MODEL]" if msg.startswith("Model ") else "[QUOTA_EXHAUSTED]"
+            print(f"{prefix} {msg}")
             sys.exit(1)
         sys.exit(0)
+    elif args.record_invalid:
+        reason = args.reason if args.reason is not None else "invalid_model"
+        ttl = args.ttl if args.ttl is not None else DEFAULT_INVALID_MODEL_TTL_SECONDS
+        record_invalid_model(args.record_invalid, reason, ttl, args.file)
+        sys.exit(0)
     elif args.record:
-        record_exhaustion(args.record, args.reason, args.ttl, args.file)
+        reason = args.reason if args.reason is not None else "rate_limit_exceeded"
+        record_exhaustion(args.record, reason, args.ttl, args.file)
         sys.exit(0)
     elif args.clear is not None:
         prov = args.clear if args.clear != "" else None

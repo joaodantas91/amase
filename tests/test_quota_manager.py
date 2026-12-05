@@ -1,6 +1,7 @@
 import os
 import sys
 import time
+import subprocess
 import tempfile
 import unittest
 
@@ -71,6 +72,77 @@ class TestQuotaManager(unittest.TestCase):
         quota_manager.clear_cache(provider=None, cache_file=self.cache_file)
         avail_all, _ = quota_manager.check_quota("groq/model-b", cache_file=self.cache_file)
         self.assertTrue(avail_all)
+
+    def test_negative_cache_invalid_model_isolated_to_model(self):
+        quota_manager.record_invalid_model(
+            "opencode/bad-model-free",
+            reason="ProviderModelNotFoundError",
+            ttl=1,
+            cache_file=self.cache_file,
+        )
+
+        # Invalid model should be blocked
+        avail_bad, msg_bad = quota_manager.check_quota("opencode/bad-model-free", cache_file=self.cache_file)
+        self.assertFalse(avail_bad)
+        self.assertIn("opencode/bad-model-free", msg_bad)
+        self.assertIn("ProviderModelNotFoundError", msg_bad)
+
+        # Sibling model in the same provider pool must still be available
+        avail_sibling, _ = quota_manager.check_quota("opencode/beam-free", cache_file=self.cache_file)
+        self.assertTrue(avail_sibling)
+
+        # Wait past TTL -> invalid model becomes available again
+        time.sleep(1.1)
+        avail_after, _ = quota_manager.check_quota("opencode/bad-model-free", cache_file=self.cache_file)
+        self.assertTrue(avail_after)
+
+    def test_record_exhaustion_routes_invalid_model_errors(self):
+        self.assertTrue(quota_manager.is_invalid_model_error("Model not found: foo"))
+        self.assertTrue(quota_manager.is_invalid_model_error("invalid_model"))
+        self.assertFalse(quota_manager.is_invalid_model_error("rate_limit_exceeded"))
+
+        quota_manager.record_exhaustion(
+            "nvidia/missing-model",
+            reason="invalid_model: model_not_found",
+            ttl=60,
+            cache_file=self.cache_file,
+        )
+
+        avail_bad, _ = quota_manager.check_quota("nvidia/missing-model", cache_file=self.cache_file)
+        self.assertFalse(avail_bad)
+
+        # Other nvidia models remain unaffected
+        avail_other, _ = quota_manager.check_quota("nvidia/valid-model", cache_file=self.cache_file)
+        self.assertTrue(avail_other)
+
+        # Clearing by model name removes only that model's negative cache
+        quota_manager.clear_cache(provider="nvidia/missing-model", cache_file=self.cache_file)
+        avail_cleared, _ = quota_manager.check_quota("nvidia/missing-model", cache_file=self.cache_file)
+        self.assertTrue(avail_cleared)
+
+    def test_cli_record_invalid_and_check(self):
+        script = os.path.join(SCRIPTS_DIR, "quota_manager.py")
+        rec = subprocess.run(
+            [sys.executable, script, "--file", self.cache_file, "--record-invalid", "groq/bad-model", "--ttl", "60"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(rec.returncode, 0)
+
+        chk = subprocess.run(
+            [sys.executable, script, "--file", self.cache_file, "--check", "groq/bad-model"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(chk.returncode, 1)
+        self.assertIn("[INVALID_MODEL]", chk.stdout)
+
+        chk_sibling = subprocess.run(
+            [sys.executable, script, "--file", self.cache_file, "--check", "groq/llama-3.3-70b-versatile"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(chk_sibling.returncode, 0)
 
 
 if __name__ == "__main__":
