@@ -154,6 +154,11 @@ class TestFleetAgyUsage(unittest.TestCase):
                 _, tin, tout = fleet.parse_agy_json_output(lf.read())
             self.assertEqual((tin, tout), (7777, 333))
 
+    def test_fleet_config_path_renamed(self):
+        repo_root = os.path.dirname(SCRIPTS_DIR)
+        self.assertFalse(os.path.exists(os.path.join(repo_root, "config", "litellm-config.yaml")))
+        self.assertTrue(os.path.isfile(os.path.join(repo_root, "config", "fleet.yaml")))
+
 
 if __name__ == "__main__":
     unittest.main()
