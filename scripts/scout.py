@@ -232,10 +232,18 @@ def build_discovery_prompt(
     if commits:
         commits_section = "\nRECENT COMMITS:\n" + "\n".join(f"- {c}" for c in commits) + "\n"
 
+    import pm
+
     backlog_slice = backlog[-1200:] if len(backlog) > 1200 else backlog
+    next_num = pm.next_task_number(
+        full_backlog,
+        backlog_path=backlog_path or "",
+        repo_dir=repo_dir,
+    )
 
     user_prompt = f"""You are the Scout persona. Analyze this project's scope boundaries, discovery notes, recent commits, source files, test gaps, and recent backlog.
 Discover the next 2 logical, minimal vertical slice tasks needed for this repository to advance.
+Start numbering new tasks at TASK-{next_num:02d}.
 Tasks MUST strictly adhere to the ALLOWED areas in the project scope boundaries and MUST NOT violate any FORBIDDEN rules.
 Keep tasks minimal, atomic, and deterministic.
 
@@ -244,7 +252,7 @@ RECENT BACKLOG:
 {backlog_slice}
 
 Respond ONLY with the markdown tasks ready for backlog triage, following the exact format:
-- [ ] **TASK-XX: <Title>**
+- [ ] **TASK-{next_num:02d}: <Title>**
   - **Goal:** <Goal in 1 sentence> (`Priority`: `P0`-`P3`, `Confidence`: `HIGH`/`MEDIUM`/`LOW`, `Evidence`: `file:line`)
   - **Files:** <Target files>
   - **Criteria:** <Deterministic verification test or command>
@@ -408,9 +416,12 @@ def queue_findings_to_backlog(findings: list[dict], backlog_path: str) -> list[d
     if not backlog_path or not findings:
         return []
 
+    import pm
+
     existing = _read_slice(backlog_path, max_chars=200000)
     existing_ids = extract_task_ids(existing)
     existing_titles = extract_all_backlog_titles(existing)
+    next_num = pm.next_task_number(existing, backlog_path=backlog_path)
 
     ordered = sorted(findings, key=lambda b: b.get("score", 0), reverse=True)
     queued = []
@@ -419,8 +430,21 @@ def queue_findings_to_backlog(findings: list[dict], backlog_path: str) -> list[d
             continue
         if block["id"] in existing_ids or is_duplicate_title(block["title"], existing_titles):
             continue
-        queued.append(block)
-        existing_ids.add(block["id"])
+
+        task_id = block["id"]
+        text = block["text"]
+        num_match = re.match(r"^TASK-(\d+)$", task_id)
+        if not num_match or int(num_match.group(1)) < next_num:
+            while f"TASK-{next_num:02d}" in existing_ids:
+                next_num += 1
+            task_id = f"TASK-{next_num:02d}"
+            text = pm._assign_task_id(text, task_id)
+            next_num += 1
+        else:
+            next_num = max(next_num, int(num_match.group(1)) + 1)
+
+        queued.append(dict(block, id=task_id, text=text))
+        existing_ids.add(task_id)
         existing_titles.append(block["title"])
 
     if not queued:
@@ -438,6 +462,8 @@ def queue_findings_to_backlog(findings: list[dict], backlog_path: str) -> list[d
         os.makedirs(parent, exist_ok=True)
     with open(backlog_path, "a", encoding="utf-8") as f:
         f.write(payload)
+
+    pm._update_last_task_id(backlog_path, payload)
 
     return queued
 

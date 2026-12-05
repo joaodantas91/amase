@@ -511,6 +511,61 @@ class TestProjectManager(unittest.TestCase):
                 f.write("# Backlog\n")
             self.assertEqual(pm.next_task_number("", backlog_path=backlog_path), 52)
 
+    def test_scout_uses_monotonic_counter_across_archive_and_counter(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+            archive_path = os.path.join(tmpdir, "BACKLOG_ARCHIVE.md")
+            counter_path = os.path.join(tmpdir, ".amase", "last_task_id")
+            os.makedirs(os.path.dirname(counter_path), exist_ok=True)
+
+            with open(backlog_path, "w", encoding="utf-8") as f:
+                f.write("# Backlog\n")
+            with open(archive_path, "w", encoding="utf-8") as f:
+                f.write("- [x] **TASK-50: Archived task**\n")
+            with open(counter_path, "w", encoding="utf-8") as f:
+                f.write("TASK-55\n")
+
+            with patch("pm.scout.list_repo_files", return_value=["scripts/scout.py"]), \
+                 patch("pm.scout.get_recent_commits", return_value=["abc1234 feat: sync"]):
+                prompt, _ = pm.scout.build_discovery_prompt(
+                    None,
+                    backlog_path,
+                    repo_dir=tmpdir,
+                )
+
+            self.assertIn("Start numbering new tasks at TASK-56.", prompt)
+            self.assertIn("- [ ] **TASK-56: <Title>**", prompt)
+
+            discovered = textwrap.dedent("""
+            - [ ] **TASK-01: First stale discovery**
+              - **Goal:** Add test coverage (`Priority`: `P0`, `Confidence`: `HIGH`)
+              - **Files:** tests/test_pm.py
+              - **Criteria:** python3 -m unittest tests/test_pm.py
+
+            - [ ] **TASK-50: Colliding archive discovery**
+              - **Goal:** Harden counter (`Priority`: `P1`, `Confidence`: `HIGH`)
+              - **Files:** scripts/scout.py
+              - **Criteria:** python3 -m unittest tests/test_pm.py
+            """).strip()
+
+            with patch("pm.scout.discover_tasks", return_value=discovered):
+                rc = pm.scout.main(["--backlog", backlog_path, "--apply"])
+
+            self.assertEqual(rc, 0)
+            with open(backlog_path, "r", encoding="utf-8") as f:
+                backlog_content = f.read()
+            self.assertIn("**TASK-56: First stale discovery**", backlog_content)
+            self.assertIn("**TASK-57: Colliding archive discovery**", backlog_content)
+            self.assertNotIn("**TASK-01:", backlog_content)
+            self.assertNotIn("**TASK-50:", backlog_content)
+
+            with open(counter_path, "r", encoding="utf-8") as f:
+                self.assertEqual(f.read().strip(), "TASK-57")
+
+            with open(backlog_path, "w", encoding="utf-8") as f:
+                f.write("# Backlog\n")
+            self.assertEqual(pm.next_task_number("", backlog_path=backlog_path), 58)
+
 
 if __name__ == "__main__":
     unittest.main()
