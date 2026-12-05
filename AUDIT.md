@@ -1,1 +1,1 @@
-- [INFO] `AUDIT.md:1`, `CHANGELOG.md:9-10`: Core invariants verified clean. Diff only clears the prior `AUDIT.md` entry and adds a changelog entry in `CHANGELOG.md` with no executable code, secrets, injection surfaces, or duplicated logic (`Priority`: `P3`, `Confidence`: `HIGH`).
+- [INFO] `AUDIT.md:1`, `CHANGELOG.md:11`: Core invariants verified clean. Diff only clears the prior `AUDIT.md` entry and adds a changelog entry in `CHANGELOG.md` with no executable code, secrets, injection surfaces, or duplicated logic (`Priority`: `P3`, `Confidence`: `HIGH`).
