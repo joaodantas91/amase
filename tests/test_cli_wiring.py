@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -248,39 +249,29 @@ class TestCliAndRoutingWiring(unittest.TestCase):
         with open(readme_path, "r") as f:
             readme = f.read()
 
-        # Every core command in `amase --help` must appear in README.md
-        for cmd in (
-            "amase run",
-            "amase status",
-            "amase init",
-            "amase doctor",
-            "amase research",
-            "amase sentinel",
-            "amase review",
-            "amase scout",
-            "amase parallel",
-            "amase abort",
-            "amase task",
-            "amase config",
-            "amase stats",
-            "amase incidents",
-            "amase ui-check",
-            "amase test-wiring",
-        ):
-            self.assertIn(cmd, help_res.stdout, f"{cmd} missing from amase --help")
+        # Dynamically verify every core command in `amase --help` appears in README.md
+        core_section = re.search(
+            r"CORE COMMANDS:\n(.*?)(?:\n\n|\Z)", help_res.stdout, re.DOTALL
+        )
+        self.assertIsNotNone(core_section, "CORE COMMANDS section missing from amase --help")
+        help_commands = re.findall(
+            r"^\s+amase\s+([a-z][a-z0-9-]*)",
+            core_section.group(1),
+            re.MULTILINE,
+        )
+        self.assertGreater(len(help_commands), 0, "No commands parsed from amase --help")
+        for subcmd in help_commands:
+            cmd = f"amase {subcmd}"
             self.assertIn(cmd, readme, f"{cmd} missing from README.md")
 
-        # Every option flag in `amase --help` and `amase config` must appear in README.md
-        for flag in (
-            "--headless",
-            "--no-gui",
-            "--pro",
-            "--once",
-            "--no-inhibit",
-            "--help",
-            "--version",
-        ):
-            self.assertIn(flag, help_res.stdout, f"{flag} missing from amase --help")
+        # Dynamically verify every option flag in `amase --help` appears in README.md
+        options_section = re.search(
+            r"OPTIONS:\n(.*?)(?:\n\n|\Z)", help_res.stdout, re.DOTALL
+        )
+        self.assertIsNotNone(options_section, "OPTIONS section missing from amase --help")
+        help_flags = re.findall(r"--[a-z0-9-]+", options_section.group(1))
+        self.assertGreater(len(help_flags), 0, "No option flags parsed from amase --help")
+        for flag in help_flags:
             self.assertIn(flag, readme, f"{flag} missing from README.md")
 
         for config_flag in (
