@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(TASK-146): group symbols and filter noise in outline-ast
 - feat(TASK-147): dynamically filter and cap AST in generate-agent
 
+### Changed
+- docs(TASK-148): update PM slice wording and free-fleet keys in README
+
 ## [3.5.0] - 2026-12-05
 ### Added
 - feat(TASK-138): optimize generate-agent prefix cache, DSL boundaries, and local retrospectives
