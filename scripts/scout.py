@@ -20,6 +20,21 @@ from telemetry import record as record_telemetry
 
 MODEL = os.getenv("SCOUT_MODEL", "scout-fleet")
 
+PRIORITY_SCORES = {"P0": 40, "P1": 30, "P2": 20, "P3": 10}
+CONFIDENCE_SCORES = {"HIGH": 3, "MEDIUM": 2, "LOW": 1}
+DEFAULT_PRIORITY = "P2"
+DEFAULT_CONFIDENCE = "LOW"
+ELIGIBLE_CONFIDENCES = {"HIGH"}
+
+_PRIORITY_RE = re.compile(
+    r"`?\bPriority\b`?(?:\*\*)?\s*[:=]\s*`?(?:\*\*)?\s*(P[0-3])\b",
+    re.IGNORECASE,
+)
+_CONFIDENCE_RE = re.compile(
+    r"`?\bConfidence\b`?(?:\*\*)?\s*[:=]\s*`?(?:\*\*)?\s*(HIGH|MEDIUM|LOW)\b",
+    re.IGNORECASE,
+)
+
 _CODE_EXTS = {
     ".py", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx",
     ".go", ".rs", ".java", ".kt", ".rb", ".php", ".sh",
@@ -230,7 +245,7 @@ RECENT BACKLOG:
 
 Respond ONLY with the markdown tasks ready for backlog triage, following the exact format:
 - [ ] **TASK-XX: <Title>**
-  - **Goal:** <Goal in 1 sentence>
+  - **Goal:** <Goal in 1 sentence> (`Priority`: `P0`-`P3`, `Confidence`: `HIGH`/`MEDIUM`/`LOW`, `Evidence`: `file:line`)
   - **Files:** <Target files>
   - **Criteria:** <Deterministic verification test or command>
 """
@@ -325,8 +340,29 @@ def is_duplicate_title(new_title: str, existing_titles: list[str]) -> bool:
     return False
 
 
+def parse_priority_confidence(text: str) -> tuple[str, str]:
+    """Extract Priority (P0-P3) and Confidence (HIGH/MEDIUM/LOW) from a task block."""
+    prio_match = _PRIORITY_RE.search(text)
+    priority = prio_match.group(1).upper() if prio_match else DEFAULT_PRIORITY
+    conf_match = _CONFIDENCE_RE.search(text)
+    confidence = conf_match.group(1).upper() if conf_match else DEFAULT_CONFIDENCE
+    return priority, confidence
+
+
+def score_finding(priority: str, confidence: str) -> int:
+    """Compute numeric ranking score from Priority (P0-P3) and Confidence (HIGH/MEDIUM/LOW)."""
+    p_score = PRIORITY_SCORES.get(priority.upper(), PRIORITY_SCORES[DEFAULT_PRIORITY])
+    c_score = CONFIDENCE_SCORES.get(confidence.upper(), CONFIDENCE_SCORES[DEFAULT_CONFIDENCE])
+    return p_score + c_score
+
+
+def is_eligible_finding(block: dict) -> bool:
+    """Return True if a finding meets the confidence threshold for backlog queueing."""
+    return str(block.get("confidence", "")).upper() in ELIGIBLE_CONFIDENCES
+
+
 def extract_task_blocks(text):
-    """Extract TASK-XX markdown blocks from text. Returns list of {id, title, text} dicts."""
+    """Extract TASK-XX markdown blocks with priority, confidence, and score metadata."""
     blocks = []
     lines = text.split('\n')
     i = 0
@@ -345,17 +381,68 @@ def extract_task_blocks(text):
                     i += 1
                 else:
                     break
+            block_text = '\n'.join(block_lines)
+            priority, confidence = parse_priority_confidence(block_text)
             blocks.append({
                 "id": f"TASK-{task_id}",
                 "title": raw_title,
-                "text": '\n'.join(block_lines)
+                "text": block_text,
+                "priority": priority,
+                "confidence": confidence,
+                "score": score_finding(priority, confidence),
             })
         else:
             i += 1
     return blocks
 
 
-if __name__ == "__main__":
+def score_and_sort_findings(text: str) -> list[dict]:
+    """Parse TASK-XX blocks from text and sort them by Priority/Confidence score descending."""
+    blocks = extract_task_blocks(text)
+    blocks.sort(key=lambda b: b.get("score", 0), reverse=True)
+    return blocks
+
+
+def queue_findings_to_backlog(findings: list[dict], backlog_path: str) -> list[dict]:
+    """Append eligible, non-duplicate findings to backlog_path sorted by score descending."""
+    if not backlog_path or not findings:
+        return []
+
+    existing = _read_slice(backlog_path, max_chars=200000)
+    existing_ids = extract_task_ids(existing)
+    existing_titles = extract_all_backlog_titles(existing)
+
+    ordered = sorted(findings, key=lambda b: b.get("score", 0), reverse=True)
+    queued = []
+    for block in ordered:
+        if not is_eligible_finding(block):
+            continue
+        if block["id"] in existing_ids or is_duplicate_title(block["title"], existing_titles):
+            continue
+        queued.append(block)
+        existing_ids.add(block["id"])
+        existing_titles.append(block["title"])
+
+    if not queued:
+        return []
+
+    needs_leading_newline = bool(existing) and not existing.endswith("\n")
+    payload = "\n\n".join(b["text"] for b in queued) + "\n"
+    if needs_leading_newline:
+        payload = "\n" + payload
+    elif existing:
+        payload = "\n" + payload
+
+    parent = os.path.dirname(os.path.abspath(backlog_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(backlog_path, "a", encoding="utf-8") as f:
+        f.write(payload)
+
+    return queued
+
+
+def main(argv=None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description="Scout Persona Discovery")
@@ -366,9 +453,10 @@ if __name__ == "__main__":
     parser.add_argument("--designer-review", help="Path to designer review text or direct string")
     parser.add_argument("--sanitize", action="store_true", help="Filter stdin, extract only TASK-XX blocks and deduplicate against --backlog")
     parser.add_argument("--append-discovery", action="store_true", help="Append discovered tasks directly to .amase/discovery.md")
+    parser.add_argument("--apply", action="store_true", help="Queue eligible HIGH-confidence findings into --backlog (default is report-only)")
     parser.add_argument("--objective", help="User objective to decompose into TASK-XX blocks")
     parser.add_argument("--dry-run", action="store_true", help="Print formatted sample TASK-XX block and exit 0")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.objective or args.dry_run:
         obj = args.objective or "Sample vertical slice task"
@@ -377,11 +465,11 @@ if __name__ == "__main__":
         print(f"  - **Goal:** {obj}")
         print(f"  - **Files:** scripts/scout.py, amase")
         print(f"  - **Criteria:** python3 scripts/scout.py --objective \"{obj}\" --dry-run exits 0")
-        sys.exit(0)
+        return 0
 
     if args.sanitize:
         stdin_data = sys.stdin.read()
-        task_blocks = extract_task_blocks(stdin_data)
+        task_blocks = score_and_sort_findings(stdin_data)
         existing_ids = set()
         existing_titles = []
         if args.backlog and os.path.exists(args.backlog):
@@ -389,11 +477,16 @@ if __name__ == "__main__":
                 backlog_content = f.read()
             existing_ids = extract_task_ids(backlog_content)
             existing_titles = extract_all_backlog_titles(backlog_content)
+        unique_blocks = []
         for block in task_blocks:
             if block["id"] not in existing_ids and not is_duplicate_title(block["title"], existing_titles):
                 print(block["text"])
+                existing_ids.add(block["id"])
                 existing_titles.append(block["title"])
-        sys.exit(0)
+                unique_blocks.append(block)
+        if args.apply and args.backlog:
+            queue_findings_to_backlog(unique_blocks, args.backlog)
+        return 0
 
     roadmap_file = args.roadmap
     if not roadmap_file:
@@ -423,9 +516,25 @@ if __name__ == "__main__":
 
     tasks = discover_tasks(roadmap_file, args.backlog, designer_text, args.scope, args.discovery)
     if tasks:
+        findings = score_and_sort_findings(tasks)
         print("\nDiscovered Tasks from Free Fleet:")
-        print(tasks)
+        if findings:
+            for idx, finding in enumerate(findings):
+                if idx > 0:
+                    print()
+                print(f"[{finding['priority']} | {finding['confidence']} | score={finding['score']}]")
+                print(finding["text"])
+        else:
+            print(tasks)
         if args.append_discovery and os.path.exists(args.discovery):
             with open(args.discovery, "a") as f:
                 f.write(f"\n{tasks}\n")
             print(f"[+] Appended discovered tasks to {args.discovery}")
+        if args.apply:
+            queued = queue_findings_to_backlog(findings, args.backlog)
+            print(f"[+] Queued {len(queued)} eligible finding(s) to {args.backlog}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

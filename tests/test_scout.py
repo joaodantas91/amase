@@ -149,6 +149,119 @@ class TestScout(unittest.TestCase):
             self.assertIn("scripts/fleet.py", prompt)
             self.assertIn("POTENTIAL TEST COVERAGE GAPS", prompt)
             self.assertIn("Init repo", prompt)
+            self.assertIn("Priority", prompt)
+            self.assertIn("Confidence", prompt)
+
+    def test_parse_priority_confidence_and_score(self):
+        block_a = (
+            "- [ ] **TASK-21: Fix race condition**\n"
+            "  - **Goal:** Add lock (`Priority`: `P0`, `Confidence`: `HIGH`, `Evidence`: `scripts/run.py:12`)"
+        )
+        block_b = (
+            "- [ ] **TASK-22: Refactor helper**\n"
+            "  - **Goal:** Clean up helper (Priority: P3, Confidence: medium)"
+        )
+        block_c = (
+            "- [ ] **TASK-23: Unscored task**\n"
+            "  - **Goal:** Do something"
+        )
+        self.assertEqual(scout.parse_priority_confidence(block_a), ("P0", "HIGH"))
+        self.assertEqual(scout.parse_priority_confidence(block_b), ("P3", "MEDIUM"))
+        self.assertEqual(scout.parse_priority_confidence(block_c), ("P2", "LOW"))
+
+        self.assertGreater(scout.score_finding("P0", "HIGH"), scout.score_finding("P0", "MEDIUM"))
+        self.assertGreater(scout.score_finding("P0", "LOW"), scout.score_finding("P1", "HIGH"))
+        self.assertGreater(scout.score_finding("P1", "HIGH"), scout.score_finding("P2", "HIGH"))
+
+    def test_score_and_sort_findings_orders_by_priority_then_confidence(self):
+        raw = textwrap.dedent("""
+        - [ ] **TASK-30: Low priority item**
+          - **Goal:** Minor cleanup (`Priority`: `P3`, `Confidence`: `HIGH`)
+          - **Files:** scripts/a.py
+          - **Criteria:** exit 0
+
+        - [ ] **TASK-31: Critical blocker**
+          - **Goal:** Fix crash (`Priority`: `P0`, `Confidence`: `HIGH`)
+          - **Files:** scripts/b.py
+          - **Criteria:** exit 0
+
+        - [ ] **TASK-32: High priority medium confidence**
+          - **Goal:** Improve check (`Priority`: `P1`, `Confidence`: `MEDIUM`)
+          - **Files:** scripts/c.py
+          - **Criteria:** exit 0
+        """).strip()
+        sorted_blocks = scout.score_and_sort_findings(raw)
+        self.assertEqual([b["id"] for b in sorted_blocks], ["TASK-31", "TASK-32", "TASK-30"])
+        self.assertEqual(sorted_blocks[0]["priority"], "P0")
+        self.assertEqual(sorted_blocks[0]["confidence"], "HIGH")
+
+    def test_main_report_only_default_does_not_modify_backlog(self):
+        discovered = textwrap.dedent("""
+        - [ ] **TASK-40: Add unit tests for fleet**
+          - **Goal:** Cover fleet retries (`Priority`: `P1`, `Confidence`: `HIGH`, `Evidence`: `scripts/fleet.py:10`)
+          - **Files:** tests/test_fleet.py
+          - **Criteria:** python3 -m unittest tests/test_fleet.py
+        """).strip()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+            with open(backlog_path, "w", encoding="utf-8") as f:
+                f.write("# Backlog\n\n- [x] **TASK-01: Init**\n")
+
+            with patch("scout.discover_tasks", return_value=discovered):
+                rc = scout.main(["--backlog", backlog_path])
+
+            self.assertEqual(rc, 0)
+            with open(backlog_path, "r", encoding="utf-8") as f:
+                content = f.read()
+            self.assertNotIn("TASK-40", content)
+
+    def test_main_apply_queues_only_eligible_high_confidence_findings(self):
+        discovered = textwrap.dedent("""
+        - [ ] **TASK-41: Low confidence speculative**
+          - **Goal:** Speculative tweak (`Priority`: `P0`, `Confidence`: `LOW`)
+          - **Files:** scripts/a.py
+          - **Criteria:** exit 0
+
+        - [ ] **TASK-42: Medium confidence finding**
+          - **Goal:** Possible improvement (`Priority`: `P1`, `Confidence`: `MEDIUM`)
+          - **Files:** scripts/b.py
+          - **Criteria:** exit 0
+
+        - [ ] **TASK-43: High confidence critical fix**
+          - **Goal:** Fix verified bug (`Priority`: `P1`, `Confidence`: `HIGH`, `Evidence`: `scripts/c.py:5`)
+          - **Files:** scripts/c.py
+          - **Criteria:** exit 0
+
+        - [ ] **TASK-01: Duplicate existing ID**
+          - **Goal:** Already exists (`Priority`: `P0`, `Confidence`: `HIGH`)
+          - **Files:** scripts/d.py
+          - **Criteria:** exit 0
+        """).strip()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+            with open(backlog_path, "w", encoding="utf-8") as f:
+                f.write("# Backlog\n\n- [x] **TASK-01: Init**\n")
+
+            with patch("scout.discover_tasks", return_value=discovered):
+                rc = scout.main(["--backlog", backlog_path, "--apply"])
+
+            self.assertEqual(rc, 0)
+            with open(backlog_path, "r", encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn("TASK-43", content)
+            self.assertNotIn("TASK-41", content)
+            self.assertNotIn("TASK-42", content)
+            self.assertEqual(content.count("TASK-01"), 1)
+
+    def test_cli_help_includes_apply_flag(self):
+        scout_script = os.path.join(SCRIPTS_DIR, "scout.py")
+        res = subprocess.run(
+            [sys.executable, scout_script, "--help"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0)
+        self.assertIn("--apply", res.stdout)
 
 
 if __name__ == "__main__":
