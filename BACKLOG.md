@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [x] **TASK-12: Implement direct provider HTTP dispatch from YAML without localhost proxy**
-  - **Goal:** Update `scripts/fleet.py` to dispatch HTTP requests directly to provider endpoints configured in YAML without routing through a localhost proxy, and add unit tests in `tests/test_fleet.py`.
-  - **Files:** `scripts/fleet.py`, `tests/test_fleet.py`
-  - **Criteria:** `python3 -m py_compile scripts/fleet.py && python3 -m unittest tests/test_fleet.py` exits with code 0.
-
 - [ ] **TASK-13: Replace hardcoded model fallback with live lookup and updated default**
   - **Goal:** Replace hardcoded `gemini-3.8-flash` references with live `get_models()` resolution and `gemini-4-hydrogen-low` as the default fallback in `scripts/fleet.py` and `scripts/dispatch-worker.sh`.
   - **Files:** `scripts/fleet.py`, `scripts/dispatch-worker.sh`
