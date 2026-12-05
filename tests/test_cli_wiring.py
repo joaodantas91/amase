@@ -64,6 +64,62 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             with open(backlog_path, "r") as f:
                 self.assertEqual(f.read(), "- [x] **TASK-01: Init**\n")
 
+    def test_amase_task_remove_forwards_to_pm_and_removes_pending_task(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+            with open(backlog_path, "w") as f:
+                f.write(
+                    "- [x] **TASK-01: Init**\n\n"
+                    "- [ ] **TASK-02: Remove me**\n"
+                    "  - **Goal:** Temporary task\n\n"
+                    "- [ ] **TASK-03: Keep me**\n"
+                )
+
+            dry_res = subprocess.run(
+                [AMASE_BIN, "task", "--remove", "TASK-02", "--dry-run"],
+                cwd=tmpdir,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(dry_res.returncode, 0, dry_res.stderr)
+            self.assertIn("TASK-02", dry_res.stdout)
+            with open(backlog_path, "r") as f:
+                self.assertIn("TASK-02", f.read())
+
+            res = subprocess.run(
+                [AMASE_BIN, "task", "--remove", "TASK-02"],
+                cwd=tmpdir,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("Removed pending task TASK-02", res.stdout)
+            with open(backlog_path, "r") as f:
+                updated = f.read()
+            self.assertNotIn("TASK-02", updated)
+            self.assertIn("TASK-01", updated)
+            self.assertIn("TASK-03", updated)
+
+            done_res = subprocess.run(
+                [AMASE_BIN, "task", "--remove", "TASK-01"],
+                cwd=tmpdir,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(done_res.returncode, 0)
+
+            missing_arg_res = subprocess.run(
+                [AMASE_BIN, "task", "--remove"],
+                cwd=tmpdir,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(missing_arg_res.returncode, 0)
+
     def test_repo_config_registers_pm_routing(self):
         cfg_path = os.path.join(REPO_ROOT, ".amase", "config.json")
         with open(cfg_path, "r") as f:

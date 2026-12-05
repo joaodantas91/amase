@@ -363,6 +363,7 @@ fi
 
 if [[ "${1:-}" == "task" ]]; then
   DRY_RUN=false
+  REMOVE_TASK_ID=""
   TARGET_DIR="${TARGET_DIR:-$(pwd)}"
   shift
   OBJECTIVE_PARTS=()
@@ -371,6 +372,14 @@ if [[ "${1:-}" == "task" ]]; then
       --dry-run)
         DRY_RUN=true
         shift
+        ;;
+      --remove)
+        if [[ -z "${2:-}" || "${2:-}" == -* ]]; then
+          echo "Error: --remove requires a TASK_ID argument" >&2
+          exit 1
+        fi
+        REMOVE_TASK_ID="$2"
+        shift 2
         ;;
       --repo)
         if [[ -z "${2:-}" ]]; then
@@ -391,16 +400,25 @@ if [[ "${1:-}" == "task" ]]; then
   SCOPE_FILE="$TARGET_DIR/.amase/scope.md"
   OBJECTIVE="${OBJECTIVE_PARTS[*]:-}"
 
-  STATUS_SUMMARY=""
-  if [[ -f "$SCRIPT_DIR/scripts/status.py" ]]; then
-    STATUS_SUMMARY=$(python3 "$SCRIPT_DIR/scripts/status.py" "$TARGET_DIR" 2>/dev/null | sed $'s/\033\\[[0-9;]*m//g' || true)
-  fi
-
   PM_ARGS=(
     --repo "$TARGET_DIR"
     --backlog "$BACKLOG_FILE"
     --scope "$SCOPE_FILE"
   )
+  if [[ -n "$REMOVE_TASK_ID" ]]; then
+    PM_ARGS+=(--remove "$REMOVE_TASK_ID")
+    if [[ "$DRY_RUN" == true ]]; then
+      PM_ARGS+=(--dry-run)
+    fi
+    python3 "$SCRIPT_DIR/scripts/pm.py" "${PM_ARGS[@]}"
+    exit 0
+  fi
+
+  STATUS_SUMMARY=""
+  if [[ -f "$SCRIPT_DIR/scripts/status.py" ]]; then
+    STATUS_SUMMARY=$(python3 "$SCRIPT_DIR/scripts/status.py" "$TARGET_DIR" 2>/dev/null | sed $'s/\033\\[[0-9;]*m//g' || true)
+  fi
+
   if [[ -n "$OBJECTIVE" ]]; then
     PM_ARGS+=(--objective "$OBJECTIVE")
   fi
