@@ -23,13 +23,94 @@ from telemetry import record as record_telemetry
 MODEL = os.getenv("PM_MODEL", "scout-fleet")
 
 
-def next_task_number(backlog_text: str) -> int:
-    """Return the next sequential integer task number after existing TASK-XX IDs."""
+def _resolve_task_state_dir(
+    backlog_path: str = "",
+    repo_dir: str | None = None,
+) -> str | None:
+    """Resolve the directory containing BACKLOG_ARCHIVE.md and .amase/last_task_id."""
+    if backlog_path:
+        return os.path.dirname(os.path.abspath(backlog_path))
+    if repo_dir:
+        return os.path.abspath(repo_dir)
+    return None
+
+
+def _max_task_id_in_text(text: str) -> int:
+    """Return the highest numeric TASK-XX integer found in markdown text."""
     max_num = 0
-    for task_id in scout.extract_task_ids(backlog_text):
+    for task_id in scout.extract_task_ids(text):
         match = re.match(r"^TASK-(\d+)$", task_id)
         if match:
             max_num = max(max_num, int(match.group(1)))
+    return max_num
+
+
+def _read_last_task_id(counter_path: str | None) -> int:
+    """Read the monotonic task ID counter from .amase/last_task_id if present."""
+    if not counter_path or not os.path.isfile(counter_path):
+        return 0
+    try:
+        with open(counter_path, "r", encoding="utf-8", errors="ignore") as f:
+            raw = f.read().strip()
+    except OSError:
+        return 0
+    match = re.match(r"^(?:TASK-)?(\d+)$", raw, flags=re.IGNORECASE)
+    return int(match.group(1)) if match else 0
+
+
+def _update_last_task_id(
+    backlog_path: str,
+    written_text: str,
+    repo_dir: str | None = None,
+) -> None:
+    """Persist the highest issued TASK-XX number to .amase/last_task_id monotonically."""
+    state_dir = _resolve_task_state_dir(backlog_path=backlog_path, repo_dir=repo_dir)
+    written_max = _max_task_id_in_text(written_text)
+    if not state_dir or written_max <= 0:
+        return
+    counter_path = os.path.join(state_dir, ".amase", "last_task_id")
+    new_last = max(_read_last_task_id(counter_path), written_max)
+    os.makedirs(os.path.dirname(counter_path), exist_ok=True)
+    with open(counter_path, "w", encoding="utf-8") as f:
+        f.write(f"TASK-{new_last:02d}\n")
+
+
+def next_task_number(
+    backlog_text: str = "",
+    repo_dir: str | None = None,
+    backlog_path: str = "",
+    archive_text: str = "",
+    archive_path: str | None = None,
+    counter_path: str | None = None,
+) -> int:
+    """Return the next sequential integer task number across backlog, archive, and counter."""
+    state_dir = _resolve_task_state_dir(backlog_path=backlog_path, repo_dir=repo_dir)
+
+    resolved_backlog = backlog_text
+    if not resolved_backlog:
+        candidate_backlog = backlog_path or (
+            os.path.join(state_dir, "BACKLOG.md") if state_dir else ""
+        )
+        if candidate_backlog and os.path.isfile(candidate_backlog):
+            resolved_backlog = scout._read_slice(candidate_backlog, max_chars=200000)
+
+    resolved_archive = archive_text
+    if not resolved_archive:
+        candidate_archive = archive_path or (
+            os.path.join(state_dir, "BACKLOG_ARCHIVE.md") if state_dir else ""
+        )
+        if candidate_archive and os.path.isfile(candidate_archive):
+            resolved_archive = scout._read_slice(candidate_archive, max_chars=2000000)
+
+    resolved_counter = counter_path or (
+        os.path.join(state_dir, ".amase", "last_task_id") if state_dir else None
+    )
+
+    max_num = max(
+        _max_task_id_in_text(resolved_backlog),
+        _max_task_id_in_text(resolved_archive),
+        _read_last_task_id(resolved_counter),
+    )
     return max_num + 1
 
 
@@ -64,7 +145,7 @@ def _collect_prompt_context(
     full_backlog = scout._read_slice(backlog_path, max_chars=200000)
     status_summary = collect_status_summary(repo_dir, status_input)
 
-    next_num = next_task_number(full_backlog)
+    next_num = next_task_number(full_backlog, backlog_path=backlog_path, repo_dir=repo_dir)
     existing_titles = scout.extract_all_backlog_titles(full_backlog)
     recent_titles = existing_titles[-25:]
     backlog_tail = full_backlog[-1200:] if len(full_backlog) > 1200 else full_backlog
@@ -301,12 +382,18 @@ def sanitize_decomposed_tasks(
     raw_output: str,
     backlog_text: str = "",
     max_tasks: int | None = None,
+    backlog_path: str = "",
+    repo_dir: str | None = None,
 ) -> list[str]:
     """Filter, validate, deduplicate against backlog, and normalize IDs for task blocks."""
     blocks = scout.extract_task_blocks(raw_output or "")
     existing_ids = scout.extract_task_ids(backlog_text)
     existing_titles = scout.extract_all_backlog_titles(backlog_text)
-    next_num = next_task_number(backlog_text)
+    next_num = next_task_number(
+        backlog_text,
+        backlog_path=backlog_path,
+        repo_dir=repo_dir,
+    )
     used_ids = set(existing_ids)
 
     accepted: list[str] = []
@@ -319,7 +406,7 @@ def sanitize_decomposed_tasks(
 
         task_id = block["id"]
         num_match = re.match(r"^TASK-(\d+)$", task_id)
-        if not num_match or task_id in used_ids:
+        if not num_match or task_id in used_ids or int(num_match.group(1)) < next_num:
             while f"TASK-{next_num:02d}" in used_ids:
                 next_num += 1
             task_id = f"TASK-{next_num:02d}"
@@ -342,10 +429,15 @@ def build_dry_run_task(
     objective: str,
     backlog_text: str = "",
     repo_dir: str = ".",
+    backlog_path: str = "",
 ) -> str:
     """Build a deterministic offline preview TASK-XX block grounded in repo files."""
     clean_obj = " ".join(objective.strip().split()) or "Implement vertical slice task"
-    task_num = next_task_number(backlog_text)
+    task_num = next_task_number(
+        backlog_text,
+        backlog_path=backlog_path,
+        repo_dir=repo_dir,
+    )
     files = scout.list_repo_files(repo_dir=repo_dir, limit=40)
 
     obj_tokens = scout.normalize_title_tokens(clean_obj)
@@ -369,6 +461,7 @@ def build_dry_run_split_tasks(
     block_text: str,
     backlog_text: str = "",
     repo_dir: str = ".",
+    backlog_path: str = "",
 ) -> list[str]:
     """Build deterministic offline preview sub-tasks when splitting a backlog item."""
     header_match = re.match(r"^- \[ \] \*\*TASK-[0-9A-Z-]+:?\s*(.*?)\*\*", block_text.strip())
@@ -388,7 +481,11 @@ def build_dry_run_split_tasks(
     if not criteria:
         criteria = ".amase/test-gate.sh passes with exit code 0"
 
-    task_num = next_task_number(backlog_text)
+    task_num = next_task_number(
+        backlog_text,
+        backlog_path=backlog_path,
+        repo_dir=repo_dir,
+    )
     part1_files = ", ".join(file_entries[:1])
     part2_files = ", ".join(file_entries[1:2] or file_entries[:1])
 
@@ -415,6 +512,7 @@ def _run_pm_fleet_query(
     task_id: str = "PLANNING",
     title: str = "AMASE: Project Manager",
     status_ok: str = "planned",
+    backlog_path: str = "",
 ) -> list[str]:
     """Query the free fleet with the pm persona, record telemetry, and sanitize output."""
     persona_path = os.path.join(ORCHESTRATOR_ROOT, "personas", "pm.md")
@@ -445,7 +543,12 @@ def _run_pm_fleet_query(
             pass
         if not content:
             return []
-        return sanitize_decomposed_tasks(content, backlog_text=backlog_text)
+        return sanitize_decomposed_tasks(
+            content,
+            backlog_text=backlog_text,
+            backlog_path=backlog_path,
+            repo_dir=repo_dir,
+        )
     except Exception as exc:
         sys.stderr.write(f"PM decomposition failed: {exc}\n")
         return []
@@ -474,6 +577,7 @@ def decompose_objective(
         task_id="PLANNING",
         title="AMASE: Project Manager",
         status_ok="planned",
+        backlog_path=backlog_path,
     )
     return "\n\n".join(tasks)
 
@@ -499,6 +603,7 @@ def split_backlog_task(
             span["block_text"],
             backlog_text=backlog_text,
             repo_dir=repo_dir,
+            backlog_path=backlog_path,
         )
         return True, "\n\n".join(tasks)
 
@@ -516,6 +621,7 @@ def split_backlog_task(
         task_id=span["norm_id"],
         title="AMASE: Project Manager (Split)",
         status_ok="split",
+        backlog_path=backlog_path,
     )
     if not tasks:
         return False, f"Project Manager failed to split {span['norm_id']} into valid sub-tasks."
@@ -532,6 +638,7 @@ def split_backlog_task(
     replacement = output + ("\n\n" if had_trailing_blank or span["end"] < len(lines) else "\n")
     with open(backlog_path, "w") as f:
         f.write("".join(lines[:span["start"]]) + replacement + "".join(lines[span["end"]:]))
+    _update_last_task_id(backlog_path, output, repo_dir=repo_dir)
 
     return True, output
 
@@ -590,6 +697,7 @@ def main(argv: list[str] | None = None) -> int:
             objective or "Sample vertical slice task",
             backlog_text=backlog_text,
             repo_dir=repo_dir,
+            backlog_path=backlog_path,
         )
         print(preview)
         return 0
@@ -613,6 +721,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         with open(backlog_path, "a") as f:
             f.write(f"\n{output}\n")
+        _update_last_task_id(backlog_path, output, repo_dir=repo_dir)
     return 0
 
 

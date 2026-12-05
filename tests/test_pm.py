@@ -432,6 +432,85 @@ class TestProjectManager(unittest.TestCase):
             self.assertIn("TASK-03: Remaining pending task", updated)
             self.assertLess(updated.index("TASK-04:"), updated.index("TASK-03:"))
 
+    def test_next_task_number_monotonic_across_archive_and_counter(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+            archive_path = os.path.join(tmpdir, "BACKLOG_ARCHIVE.md")
+            amase_dir = os.path.join(tmpdir, ".amase")
+            os.makedirs(amase_dir, exist_ok=True)
+            counter_path = os.path.join(amase_dir, "last_task_id")
+
+            # Empty backlog + archive TASK-124 -> 125
+            with open(backlog_path, "w") as f:
+                f.write("# Empty Backlog\n")
+            with open(archive_path, "w") as f:
+                f.write("- [x] **TASK-124: Archived work**\n")
+            self.assertEqual(pm.next_task_number("", repo_dir=tmpdir), 125)
+            self.assertEqual(pm.next_task_number("", backlog_path=backlog_path), 125)
+
+            # Counter with TASK-XX format higher than archive -> 131
+            with open(counter_path, "w") as f:
+                f.write("TASK-130\n")
+            self.assertEqual(pm.next_task_number("", repo_dir=tmpdir), 131)
+
+            # Counter with plain integer format higher than archive -> 141
+            with open(counter_path, "w") as f:
+                f.write("140\n")
+            self.assertEqual(pm.next_task_number("", repo_dir=tmpdir), 141)
+
+            # Invalid counter falls back cleanly to archive/backlog max
+            with open(counter_path, "w") as f:
+                f.write("not-a-task-id\n")
+            self.assertEqual(pm.next_task_number("- [ ] **TASK-126: Active**\n", repo_dir=tmpdir), 127)
+
+    def test_sanitize_and_append_enforce_monotonic_counter_and_never_reset(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+            archive_path = os.path.join(tmpdir, "BACKLOG_ARCHIVE.md")
+            scope_path = os.path.join(tmpdir, "scope.md")
+            with open(backlog_path, "w") as f:
+                f.write("# Backlog\n")
+            with open(archive_path, "w") as f:
+                f.write("- [x] **TASK-50: Archived task**\n")
+            with open(scope_path, "w") as f:
+                f.write("Allowed: scripts/\n")
+
+            # LLM proposes TASK-01 despite archive having TASK-50 -> reassigned to TASK-51
+            llm_reply = textwrap.dedent("""
+            - [ ] **TASK-01: Hallucinated reset task**
+              - **Goal:** Ensure IDs never reset to TASK-01.
+              - **Files:** scripts/pm.py
+              - **Criteria:** python3 -m unittest tests/test_pm.py
+            """).strip()
+
+            with patch("pm.scout.list_repo_files", return_value=["scripts/pm.py"]), \
+                 patch("pm.query_fleet", return_value=llm_reply), \
+                 patch("pm.get_last_usage", return_value={"model": "scout-fleet", "tokens_in": 50, "tokens_out": 20}), \
+                 patch("pm.record_telemetry"):
+                rc = pm.main([
+                    "--objective", "Enforce monotonic IDs",
+                    "--backlog", backlog_path,
+                    "--scope", scope_path,
+                    "--repo", tmpdir,
+                    "--append",
+                ])
+
+            self.assertEqual(rc, 0)
+            with open(backlog_path, "r") as f:
+                backlog_content = f.read()
+            self.assertIn("**TASK-51: Hallucinated reset task**", backlog_content)
+            self.assertNotIn("**TASK-01:", backlog_content)
+
+            counter_path = os.path.join(tmpdir, ".amase", "last_task_id")
+            self.assertTrue(os.path.isfile(counter_path))
+            with open(counter_path, "r") as f:
+                self.assertEqual(f.read().strip(), "TASK-51")
+
+            # Even if BACKLOG.md is cleared, next_task_number advances to 52 via counter
+            with open(backlog_path, "w") as f:
+                f.write("# Backlog\n")
+            self.assertEqual(pm.next_task_number("", backlog_path=backlog_path), 52)
+
 
 if __name__ == "__main__":
     unittest.main()
