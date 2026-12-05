@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Added
 - feat(TASK-146): group symbols and filter noise in outline-ast
+- feat(TASK-147): dynamically filter and cap AST in generate-agent
 
 ## [3.5.0] - 2026-12-05
 ### Added
