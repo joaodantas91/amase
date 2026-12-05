@@ -19,7 +19,7 @@ A unified CLI for orchestrating autonomous AI fleets with isolated Git worktrees
 
 ```bash
 amase init ./my-project                     # 1. Scaffold .amase/ governance & AGENTS.md
-cp .env.example .env                        # 2. Add free-fleet API keys (NVIDIA NIM, Groq, OpenRouter)
+cp .env.example .env                        # 2. Add free-fleet API keys (NVIDIA NIM, Groq, OpenRouter, Kilo, Mistral, OpenCode Zen)
 amase doctor --heal                         # 3. Verify environment and heal missing governance files
 amase task "Implement settings toggle"      # 4. Decompose objective into BACKLOG.md
 amase ./my-project                          # 5. Run the autonomous loop
@@ -94,7 +94,7 @@ AMASE coordinates specialized personas defined in `personas/`:
 | Persona | Spec | Role |
 |---|---|---|
 | **Builder** | `personas/builder.md` | Executes atomic vertical-slice tasks inside `.worktrees/<TASK-ID>` |
-| **Project Manager** | `personas/pm.md` | Decomposes objectives into 1–3 atomic `BACKLOG.md` slices (`amase task`) |
+| **Project Manager** | `personas/pm.md` | Decomposes objectives into atomic `BACKLOG.md` slices (`amase task`) |
 | **Researcher** | `personas/researcher.md` | Produces `<2KB` read-only architecture and dependency briefs (`amase research`) |
 | **Scout** | `personas/scout.md` | Discovers follow-up slices and ingests pending engine incidents |
 | **Sentinel** | `personas/sentinel.md` | Audits post-merge diffs for security risks and scope violations |

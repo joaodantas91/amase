@@ -778,6 +778,14 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             line_count = sum(1 for _ in f)
         self.assertLessEqual(line_count, 220, f"README.md has {line_count} lines, expected <= 220")
 
+    def test_readme_pm_wording_and_free_fleet_providers(self):
+        readme_path = os.path.join(REPO_ROOT, "README.md")
+        with open(readme_path, "r", encoding="utf-8") as f:
+            readme = f.read()
+        self.assertNotIn("1–3 atomic", readme)
+        for provider in ("Kilo", "Mistral", "OpenCode Zen"):
+            self.assertIn(provider, readme)
+
     def _init_temp_worktree(self, base_dir: str, task_id: str) -> str:
         worktree = os.path.join(base_dir, ".worktrees", task_id)
         os.makedirs(worktree, exist_ok=True)
