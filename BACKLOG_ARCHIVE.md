@@ -777,3 +777,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Add unit tests in `tests/test_cli_wiring.py` verifying that `scripts/designer.py`, `scripts/test-wiring.sh`, `scripts/run-task.sh`, and `scripts/settle-task.sh` contain no hardcoded `sk-amase-master-key` defaults or user paths.
   - **Files:** `tests/test_cli_wiring.py`
   - **Criteria:** `python3 -m unittest tests/test_cli_wiring.py` exits 0.
+
+- [x] **TASK-159: Load user ~/.amase/fleet.yaml with config/fleet.yaml fallback**
+  - **Goal:** Update `scripts/fleet.py` to load `pro_runner`, `pro_models`, `free_models`, and `provider_shards` from `~/.amase/fleet.yaml` falling back to `config/fleet.yaml`, with unit tests in `tests/test_fleet.py`.
+  - **Files:** `scripts/fleet.py`, `tests/test_fleet.py`
+  - **Criteria:** `python3 -m unittest tests/test_fleet.py` exits 0.
