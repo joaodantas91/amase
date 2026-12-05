@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(TASK-126): completed by agy/gemini-4-hydrogen-medium
 - feat(TASK-127): wire amase defer CLI command and update README
 
+### Changed
+- test(TASK-128): add defer CLI wiring tests
+
 ## [3.2.0] - 2026-12-05
 ### Added
 - feat(TASK-01): enforce monotonic task IDs across archive and counter
