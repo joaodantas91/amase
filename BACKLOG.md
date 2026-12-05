@@ -6,8 +6,3 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 ---
 
 ## Active Queue
-
-- [ ] **TASK-152: Remove default notify-send alerts in amase**
-  - **Goal:** Remove default `notify-send` calls from `amase` while keeping the terminal AMASE Run Summary block, and update `tests/test_cli_wiring.py` to verify.
-  - **Files:** `amase`, `tests/test_cli_wiring.py`
-  - **Criteria:** `python3 -m unittest tests/test_cli_wiring.py` exits 0.
