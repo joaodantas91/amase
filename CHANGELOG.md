@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - docs(TASK-02): simplify README and remove stale LiteLLM references
 - test(TASK-05): verify CLI flags and License in README
 - test(TASK-06): verify README is 220 lines or fewer
+- test(TASK-03): enforce dynamic README sync and LICENSE check
 
 ## [3.0.0] - 2026-12-04
 <!-- Target: v3.0.0 -->
