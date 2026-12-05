@@ -3,28 +3,37 @@
 AMASE Free Fleet Invocation Helper
 Executes prompts against the $0 Free Model Fleet.
 Headless, fast, zero GUI tab popups.
-1. Checks local LiteLLM Proxy (:4000) if active.
-2. Gracefully falls back to headless OpenCode CLI (nemotron-3.5-lightning-free, etc.).
-3. Falls back to Local Ollama daemon (localhost:11434) for 100% offline, unlimited tokens.
-4. Falls back to GitHub Models (models.github.ai) using GITHUB_TOKEN or gh CLI.
-5. Falls back to direct Groq API if key is present.
+1. Dispatches HTTP requests directly to provider endpoints configured in config/fleet.yaml.
+2. Falls back to direct Groq API if key is present.
+3. Falls back to GitHub Models (models.github.ai) using GITHUB_TOKEN or gh CLI.
+4. Gracefully falls back to headless OpenCode CLI (nemotron-3.5-lightning-free, etc.).
+5. Falls back to Local Ollama daemon (localhost:11434) when AMASE_ALLOW_LOCAL_LLM=1.
 """
 import json
 import os
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
 OPENCODE_BIN = os.getenv("OPENCODE_BIN", "/home/joao/.bun/bin/opencode")
-LITELLM_URL = os.getenv("LITELLM_URL", "http://localhost:4000/v1/chat/completions")
-API_KEY = os.getenv("LITELLM_API_KEY", "sk-amase-master-key")
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 GITHUB_MODELS_URL = os.getenv("GITHUB_MODELS_URL", "https://models.github.ai/inference/chat/completions")
 GROQ_API_URL = os.getenv("GROQ_API_URL", "https://api.groq.com/openai/v1/chat/completions")
+OPENROUTER_API_URL = os.getenv("OPENROUTER_API_URL", "https://openrouter.ai/api/v1/chat/completions")
 KILO_API_URL = os.getenv("KILO_API_URL", "https://api.kilo.ai/api/gateway")
 MISTRAL_API_URL = os.getenv("MISTRAL_API_URL", "https://api.mistral.ai/v1")
 OPENCODE_ZEN_API_URL = os.getenv("OPENCODE_ZEN_API_URL", "https://opencode.ai/zen/v1")
+FLEET_CONFIG_PATH = os.getenv(
+    "AMASE_FLEET_CONFIG",
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "fleet.yaml"),
+)
 
 CACHE_DIR = os.path.expanduser("~/.amase/cache")
 CACHE_FILE = os.path.join(CACHE_DIR, "models.json")
@@ -407,10 +416,278 @@ def query_github_models(prompt: str, system_prompt: str = "", model: str = "open
         return ""
 
 
+def _read_dotenv_value(var_name: str) -> str:
+    """Read an environment variable from the repository .env file if present."""
+    env_path = os.path.join(os.path.dirname(__file__), "..", ".env")
+    if not os.path.exists(env_path):
+        return ""
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            for line in f:
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if stripped.startswith(f"{var_name}="):
+                    val = stripped.split("=", 1)[1].strip().strip('"\'')
+                    if val and not val.startswith("your_"):
+                        return val
+    except Exception:
+        pass
+    return ""
+
+
+def _resolve_api_key(api_key_spec: str) -> str:
+    """Resolve an API key specification (e.g. 'os.environ/NVIDIA_API_KEY') to its secret value."""
+    if not api_key_spec:
+        return ""
+    if api_key_spec.startswith("os.environ/"):
+        var_name = api_key_spec.split("/", 1)[1].strip()
+        if not var_name:
+            return ""
+        val = os.getenv(var_name, "")
+        if val and not val.startswith("your_"):
+            return val
+        dotenv_val = _read_dotenv_value(var_name)
+        if dotenv_val:
+            return dotenv_val
+        if var_name in ("GITHUB_TOKEN", "GH_TOKEN"):
+            return get_github_token()
+        return ""
+    return api_key_spec
+
+
+def _parse_fleet_yaml_fallback(raw: str) -> dict:
+    """Minimal stdlib YAML parser for config/fleet.yaml when PyYAML is unavailable."""
+    data: dict = {"model_list": [], "router_settings": {"fallbacks": [], "model_group_alias": {}}}
+    section = ""
+    subsection = ""
+    current_entry: dict | None = None
+    in_litellm_params = False
+
+    for raw_line in raw.splitlines():
+        line = raw_line.split("#", 1)[0].rstrip()
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        stripped = line.strip()
+
+        if indent == 0 and stripped.endswith(":"):
+            section = stripped[:-1]
+            subsection = ""
+            in_litellm_params = False
+            continue
+
+        if section == "model_list":
+            if stripped.startswith("- model_name:"):
+                name = stripped.split(":", 1)[1].strip().strip('"\'')
+                current_entry = {"model_name": name, "litellm_params": {}}
+                data["model_list"].append(current_entry)
+                in_litellm_params = False
+            elif stripped == "litellm_params:" and current_entry is not None:
+                in_litellm_params = True
+            elif in_litellm_params and current_entry is not None and ":" in stripped:
+                k, v = stripped.split(":", 1)
+                current_entry["litellm_params"][k.strip()] = v.strip().strip('"\'')
+        elif section == "router_settings":
+            if indent == 2 and stripped.endswith(":"):
+                subsection = stripped[:-1]
+            elif subsection == "fallbacks" and stripped.startswith("- ") and ":" in stripped:
+                item = stripped[2:].strip()
+                k, v = item.split(":", 1)
+                v = v.strip()
+                if v.startswith("[") and v.endswith("]"):
+                    items = [x.strip().strip('"\'') for x in v[1:-1].split(",") if x.strip()]
+                    data["router_settings"]["fallbacks"].append({k.strip().strip('"\''): items})
+            elif subsection == "model_group_alias" and ":" in stripped:
+                k, v = stripped.split(":", 1)
+                data["router_settings"]["model_group_alias"][k.strip().strip('"\'')] = v.strip().strip('"\'')
+
+    return data
+
+
+def load_fleet_config(config_path: str | None = None) -> dict:
+    """Load fleet YAML configuration from disk."""
+    path = config_path or FLEET_CONFIG_PATH
+    if not path or not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            raw = f.read()
+        if yaml is not None:
+            parsed = yaml.safe_load(raw)
+            return parsed if isinstance(parsed, dict) else {}
+        return _parse_fleet_yaml_fallback(raw)
+    except Exception as e:
+        sys.stderr.write(f"[-] Failed to load fleet config {path}: {e}\n")
+        return {}
+
+
+def _chat_completions_url(base_url: str) -> str:
+    """Normalize a provider base URL to its /chat/completions endpoint."""
+    base = base_url.strip().rstrip("/")
+    if base.endswith("/chat/completions"):
+        return base
+    return f"{base}/chat/completions"
+
+
+def _resolve_provider_endpoint(litellm_params: dict) -> tuple[str, str, str]:
+    """
+    Resolve (provider_type, endpoint_url, wire_model) from a YAML litellm_params entry.
+    Returns ('ollama', host, model), ('http', endpoint_url, wire_model), or ('', '', model).
+    """
+    raw_model = str(litellm_params.get("model") or "").strip()
+    api_base = str(litellm_params.get("api_base") or "").strip()
+
+    if raw_model.startswith("ollama/"):
+        return "ollama", api_base or OLLAMA_HOST, raw_model.split("/", 1)[1]
+
+    if api_base:
+        wire_model = raw_model.split("/", 1)[1] if raw_model.startswith("openai/") else raw_model
+        return "http", _chat_completions_url(api_base), wire_model
+
+    if raw_model.startswith("groq/"):
+        return "http", _chat_completions_url(GROQ_API_URL), raw_model.split("/", 1)[1]
+
+    if raw_model.startswith("openrouter/"):
+        return "http", _chat_completions_url(OPENROUTER_API_URL), raw_model.split("/", 1)[1]
+
+    return "", "", raw_model
+
+
+def dispatch_provider_http(
+    endpoint_url: str,
+    model: str,
+    api_key: str,
+    prompt: str,
+    system_prompt: str = "",
+    timeout: int = 15,
+    model_label: str = "",
+) -> str:
+    """Send an OpenAI-compatible chat completion HTTP request directly to a provider endpoint."""
+    messages = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+    messages.append({"role": "user", "content": prompt})
+
+    payload = {
+        "model": model,
+        "messages": messages,
+        "temperature": 0.1,
+        "max_tokens": 2048,
+    }
+
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": "AMASE/1.0",
+    }
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    req = urllib.request.Request(
+        endpoint_url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            usage = data.get("usage", {})
+            LAST_USAGE["tokens_in"] = usage.get("prompt_tokens", 0)
+            LAST_USAGE["tokens_out"] = usage.get("completion_tokens", 0)
+            LAST_USAGE["model"] = model_label or model
+            msg = data["choices"][0]["message"]
+            content = msg.get("content") or msg.get("reasoning_content") or ""
+            return content.strip()
+    except Exception as e:
+        sys.stderr.write(f"[-] Direct provider HTTP failed ({endpoint_url}): {e}\n")
+        return ""
+
+
+def query_fleet_yaml(
+    prompt: str,
+    system_prompt: str = "",
+    model_hint: str | None = None,
+    config_path: str | None = None,
+    timeout: int = 15,
+) -> str:
+    """
+    Dispatch a prompt directly to provider HTTP endpoints configured in config/fleet.yaml
+    without routing through a localhost LiteLLM proxy.
+    """
+    cfg = load_fleet_config(config_path)
+    model_list = cfg.get("model_list") or []
+    if not isinstance(model_list, list) or not model_list:
+        return ""
+
+    models_by_name: dict[str, dict] = {}
+    for entry in model_list:
+        if isinstance(entry, dict) and entry.get("model_name"):
+            models_by_name[str(entry["model_name"])] = entry
+
+    router = cfg.get("router_settings") or {}
+    aliases = router.get("model_group_alias") or {}
+    target = model_hint or "scout-fleet"
+    if isinstance(aliases, dict) and target in aliases:
+        target = str(aliases[target])
+
+    candidates: list[str] = []
+    fallbacks = router.get("fallbacks") or []
+    if isinstance(fallbacks, list):
+        for fb_map in fallbacks:
+            if isinstance(fb_map, dict) and target in fb_map:
+                fb_list = fb_map[target]
+                if isinstance(fb_list, list):
+                    candidates.extend(str(m) for m in fb_list)
+
+    if target not in candidates:
+        candidates.insert(0, target)
+
+    # Append remaining configured HTTP providers as secondary fallbacks
+    for name in models_by_name:
+        if name not in candidates:
+            candidates.append(name)
+
+    allow_local = os.getenv("AMASE_ALLOW_LOCAL_LLM", "0") in ("1", "true", "True")
+
+    for name in candidates:
+        entry = models_by_name.get(name)
+        if not entry:
+            continue
+        params = entry.get("litellm_params") or {}
+        if not isinstance(params, dict):
+            continue
+
+        ptype, endpoint_url, wire_model = _resolve_provider_endpoint(params)
+        if ptype == "ollama":
+            if not allow_local:
+                continue
+            out = query_ollama(prompt, system_prompt, model=wire_model, host=endpoint_url, timeout=timeout)
+            if out.strip():
+                return out.strip()
+        elif ptype == "http":
+            api_key = _resolve_api_key(str(params.get("api_key") or ""))
+            if not api_key:
+                continue
+            out = dispatch_provider_http(
+                endpoint_url=endpoint_url,
+                model=wire_model,
+                api_key=api_key,
+                prompt=prompt,
+                system_prompt=system_prompt,
+                timeout=timeout,
+                model_label=name,
+            )
+            if out:
+                return out
+
+    return ""
+
+
 def query_fleet(prompt: str, system_prompt: str = "", model_hint: str = None, title: str = "", timeout: int = 60) -> str:
     """
-    Query the free model pool with automatic failover across LiteLLM, OpenCode CLI,
-    Local Ollama, GitHub Models, and direct Groq API.
+    Query the free model pool with automatic failover across direct YAML provider HTTP,
+    direct Groq API, GitHub Models, OpenCode CLI, and Local Ollama.
     Runs headlessly in the background with zero tab popups.
     """
     # 0. Pro Tier via Antigravity CLI ('agy') when model_tier == 'pro' or model_hint starts with 'agy/'
@@ -456,38 +733,15 @@ def query_fleet(prompt: str, system_prompt: str = "", model_hint: str = None, ti
             except Exception as e:
                 sys.stderr.write(f"[-] Agy Pro query failed: {e}\n")
 
-    # 1. Try LiteLLM proxy if reachable
-    try:
-        model = model_hint or "scout-fleet"
-        payload = {
-            "model": model,
-            "messages": [
-                {"role": "system", "content": system_prompt or "You are an autonomous AMASE agent."},
-                {"role": "user", "content": prompt}
-            ],
-            "temperature": 0.1,
-            "max_tokens": 2048,
-        }
-        req = urllib.request.Request(
-            LITELLM_URL,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Authorization": f"Bearer {API_KEY}",
-                "Content-Type": "application/json"
-            }
-        )
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            usage = data.get("usage", {})
-            LAST_USAGE["tokens_in"] = usage.get("prompt_tokens", 0)
-            LAST_USAGE["tokens_out"] = usage.get("completion_tokens", 0)
-            LAST_USAGE["model"] = model
-            msg = data["choices"][0]["message"]
-            content = msg.get("content") or msg.get("reasoning_content") or ""
-            if content.strip():
-                return content.strip()
-    except Exception:
-        pass  # Fall back to next options
+    # 1. Direct provider HTTP dispatch from config/fleet.yaml (no localhost proxy)
+    yaml_content = query_fleet_yaml(
+        prompt,
+        system_prompt=system_prompt,
+        model_hint=model_hint,
+        timeout=min(timeout, 20),
+    )
+    if yaml_content:
+        return yaml_content
 
     # 2. Direct Groq fallback if GROQ_API_KEY is present (blazing fast 1-2s response)
     groq_key = os.getenv("GROQ_API_KEY")

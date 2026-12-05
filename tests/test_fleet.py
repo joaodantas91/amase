@@ -177,5 +177,135 @@ class TestFleetAgyUsage(unittest.TestCase):
         self.assertIn("opencode-zen/nemotron-3.5-lightning-free", fleet.PROVIDER_SHARDS)
 
 
+class _FakeHTTPResponse:
+    def __init__(self, payload: dict):
+        self._body = json.dumps(payload).encode("utf-8")
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+class TestFleetDirectYamlDispatch(unittest.TestCase):
+    def setUp(self):
+        fleet.LAST_USAGE.update({"tokens_in": 0, "tokens_out": 0, "model": ""})
+
+    def test_no_localhost_litellm_proxy_attribute(self):
+        self.assertFalse(hasattr(fleet, "LITELLM_URL"))
+
+    @patch("fleet.urllib.request.urlopen")
+    def test_query_fleet_dispatches_directly_from_yaml(self, mock_urlopen):
+        mock_urlopen.return_value = _FakeHTTPResponse({
+            "choices": [{"message": {"content": "Direct OK"}}],
+            "usage": {"prompt_tokens": 11, "completion_tokens": 7},
+        })
+
+        with patch.dict(os.environ, {"NVIDIA_API_KEY": "nvapi-test-123"}, clear=False):
+            out = fleet.query_fleet(
+                prompt="Ping",
+                system_prompt="Be concise",
+                model_hint="coding-fleet",
+            )
+
+        self.assertEqual(out, "Direct OK")
+        req = mock_urlopen.call_args[0][0]
+        self.assertEqual(req.full_url, "https://integrate.api.nvidia.com/v1/chat/completions")
+        self.assertNotIn("localhost:4000", req.full_url)
+        self.assertEqual(req.get_header("Authorization"), "Bearer nvapi-test-123")
+        body = json.loads(req.data.decode("utf-8"))
+        self.assertEqual(body["model"], "nvidia/nemotron-3.5-bolt-e4b")
+        self.assertEqual(fleet.get_last_usage(), {
+            "tokens_in": 11,
+            "tokens_out": 7,
+            "model": "coding-fleet",
+        })
+
+    @patch("fleet.urllib.request.urlopen")
+    def test_query_fleet_yaml_resolves_alias_and_falls_back(self, mock_urlopen):
+        mock_urlopen.side_effect = [
+            fleet.urllib.error.URLError("nvidia down"),
+            _FakeHTTPResponse({
+                "choices": [{"message": {"content": "GitHub Fallback OK"}}],
+                "usage": {"prompt_tokens": 20, "completion_tokens": 10},
+            }),
+        ]
+
+        with patch.dict(
+            os.environ,
+            {"NVIDIA_API_KEY": "nvapi-test-123", "GITHUB_TOKEN": "ghp_test_456"},
+            clear=False,
+        ):
+            out = fleet.query_fleet_yaml(prompt="Hello", model_hint="gpt-4o")
+
+        self.assertEqual(out, "GitHub Fallback OK")
+        self.assertEqual(mock_urlopen.call_count, 2)
+        first_req = mock_urlopen.call_args_list[0][0][0]
+        second_req = mock_urlopen.call_args_list[1][0][0]
+        self.assertEqual(first_req.full_url, "https://integrate.api.nvidia.com/v1/chat/completions")
+        self.assertEqual(second_req.full_url, "https://models.github.ai/inference/chat/completions")
+        self.assertEqual(second_req.get_header("Authorization"), "Bearer ghp_test_456")
+        second_body = json.loads(second_req.data.decode("utf-8"))
+        self.assertEqual(second_body["model"], "openai/gpt-4o-mini")
+
+    @patch("fleet.urllib.request.urlopen")
+    def test_query_fleet_yaml_groq_and_openrouter_endpoints(self, mock_urlopen):
+        mock_urlopen.return_value = _FakeHTTPResponse({
+            "choices": [{"message": {"content": "OK"}}],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 2},
+        })
+
+        with patch.dict(os.environ, {"GROQ_API_KEY": "gsk_test"}, clear=False):
+            out = fleet.query_fleet_yaml(prompt="Hi", model_hint="scout-fleet")
+        self.assertEqual(out, "OK")
+        req = mock_urlopen.call_args[0][0]
+        self.assertEqual(req.full_url, "https://api.groq.com/openai/v1/chat/completions")
+        self.assertEqual(json.loads(req.data.decode("utf-8"))["model"], "openai/gpt-oss-120b")
+
+        mock_urlopen.reset_mock()
+        with patch.dict(os.environ, {"OPEN_ROUTER_API_KEY": "or_test"}, clear=False):
+            out = fleet.query_fleet_yaml(prompt="Hi", model_hint="openrouter-fleet")
+        self.assertEqual(out, "OK")
+        req = mock_urlopen.call_args[0][0]
+        self.assertEqual(req.full_url, "https://openrouter.ai/api/v1/chat/completions")
+        self.assertEqual(json.loads(req.data.decode("utf-8"))["model"], "openrouter/free")
+
+    @patch("fleet.urllib.request.urlopen")
+    def test_query_fleet_yaml_kilo_mistral_opencode_zen(self, mock_urlopen):
+        mock_urlopen.return_value = _FakeHTTPResponse({
+            "choices": [{"message": {"content": "Shard OK"}}],
+            "usage": {"prompt_tokens": 3, "completion_tokens": 1},
+        })
+
+        cases = [
+            ("kilo-fleet", "KILO_API_KEY", "kilo_key", "https://api.kilo.ai/api/gateway/chat/completions", "kilo/auto-free"),
+            ("mistral-fleet", "MISTRAL_API_KEY", "mistral_key", "https://api.mistral.ai/v1/chat/completions", "mistral-small-latest"),
+            ("opencode-zen-fleet", "OPENCODE_ZEN_API_KEY", "zen_key", "https://opencode.ai/zen/v1/chat/completions", "nemotron-3.5-lightning-free"),
+        ]
+        for hint, env_var, env_val, expected_url, expected_model in cases:
+            mock_urlopen.reset_mock()
+            with patch.dict(os.environ, {env_var: env_val}, clear=False):
+                out = fleet.query_fleet_yaml(prompt="Ping", model_hint=hint)
+            self.assertEqual(out, "Shard OK")
+            req = mock_urlopen.call_args[0][0]
+            self.assertEqual(req.full_url, expected_url)
+            self.assertEqual(req.get_header("Authorization"), f"Bearer {env_val}")
+            self.assertEqual(json.loads(req.data.decode("utf-8"))["model"], expected_model)
+
+    def test_parse_fleet_yaml_fallback_parses_config(self):
+        repo_root = os.path.dirname(SCRIPTS_DIR)
+        with open(os.path.join(repo_root, "config", "fleet.yaml"), "r", encoding="utf-8") as f:
+            raw = f.read()
+        parsed = fleet._parse_fleet_yaml_fallback(raw)
+        names = [m["model_name"] for m in parsed["model_list"]]
+        self.assertIn("coding-fleet", names)
+        self.assertIn("kilo-fleet", names)
+        self.assertEqual(parsed["router_settings"]["model_group_alias"]["gpt-4o"], "coding-fleet")
+
+
 if __name__ == "__main__":
     unittest.main()
