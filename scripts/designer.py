@@ -12,7 +12,7 @@ import subprocess
 import urllib.request
 
 LITELLM_URL = os.getenv("LITELLM_URL", "http://localhost:4000/v1/chat/completions")
-API_KEY = os.getenv("LITELLM_API_KEY", "sk-amase-master-key")
+API_KEY = os.getenv("LITELLM_API_KEY") or os.getenv("LITELLM_MASTER_KEY", "")
 MODEL = os.getenv("DESIGNER_MODEL", "designer-fleet")
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 ORCHESTRATOR_ROOT = os.path.dirname(SCRIPTS_DIR)

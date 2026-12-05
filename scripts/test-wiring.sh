@@ -59,7 +59,7 @@ echo "[+] Injected skills into worktree."
 
 # 6. Export LiteLLM Gateway Endpoint for worker agents
 export OPENAI_BASE_URL="http://localhost:4000/v1"
-export OPENAI_API_KEY="sk-amase-master-key"
+export OPENAI_API_KEY="${OPENAI_API_KEY:-${LITELLM_MASTER_KEY:-}}"
 export OPENAI_MODEL_NAME="coding-fleet"
 echo "[+] Environment configured to route through LiteLLM Proxy (:4000 -> coding-fleet)."
 
