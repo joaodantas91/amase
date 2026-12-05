@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-07: Wire retry failure feedback and auto-split on repeated failure in `scripts/run-task.sh`**
-  - **Goal:** Update `scripts/run-task.sh` to pass previous failure output into retry prompts and invoke `scripts/pm.py --split` automatically when a task fails repeatedly.
-  - **Files:** `scripts/run-task.sh`
-  - **Criteria:** `bash -n scripts/run-task.sh && .amase/test-gate.sh` exits with code 0.
-
 - [ ] **TASK-08: Rename config/litellm-config.yaml to config/fleet.yaml**
   - **Goal:** Rename `config/litellm-config.yaml` to `config/fleet.yaml` so fleet endpoint configuration is decoupled from LiteLLM.
   - **Files:** `config/litellm-config.yaml`, `config/fleet.yaml`
