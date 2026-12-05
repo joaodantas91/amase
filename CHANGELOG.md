@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Changed
 - chore(TASK-135): ignore and untrack .amase/failures artifacts
+- test(TASK-136): isolate failure tests to tempdir
 
 ## [3.4.0] - 2026-12-05
 ### Added
