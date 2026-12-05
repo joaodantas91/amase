@@ -77,6 +77,46 @@ class TestDiagnose(unittest.TestCase):
         finally:
             diagnose.get_global_retro_path = orig_get_path
 
+    def test_skip_model_abort_flag_skips_retrospective(self):
+        log = self._create_log("I have inspected the codebase and determined no changes are required.")
+        retro_file = os.path.join(self.temp_dir.name, "retrospectives.jsonl")
+        orig_get_path = diagnose.get_global_retro_path
+        orig_argv = sys.argv
+        diagnose.get_global_retro_path = lambda: retro_file
+        sys.argv = ["diagnose-failure.py", self.temp_dir.name, "TASK-15", "test-model", log, "5", "--skip-model-abort"]
+        try:
+            with self.assertRaises(SystemExit) as cm:
+                diagnose.main()
+            self.assertEqual(cm.exception.code, 0)
+            self.assertFalse(os.path.exists(retro_file))
+        finally:
+            diagnose.get_global_retro_path = orig_get_path
+            sys.argv = orig_argv
+
+    def test_skip_model_abort_flag_still_logs_other_failures(self):
+        log = self._create_log("Error 429: Free usage limit reached for this model. Try again later.")
+        retro_file = os.path.join(self.temp_dir.name, "retrospectives.jsonl")
+        orig_get_path = diagnose.get_global_retro_path
+        orig_argv = sys.argv
+        diagnose.get_global_retro_path = lambda: retro_file
+        sys.argv = ["diagnose-failure.py", self.temp_dir.name, "TASK-15", "test-model", log, "5", "--skip-model-abort"]
+        try:
+            diagnose.main()
+            self.assertTrue(os.path.exists(retro_file))
+            with open(retro_file, encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn("QUOTA_EXHAUSTED", content)
+            self.assertIn("TASK-15", content)
+        finally:
+            diagnose.get_global_retro_path = orig_get_path
+            sys.argv = orig_argv
+
+    def test_dispatch_worker_passes_skip_model_abort(self):
+        dispatch_path = os.path.join(SCRIPTS_DIR, "dispatch-worker.sh")
+        with open(dispatch_path, encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn("--skip-model-abort", content)
+
 
 if __name__ == "__main__":
     unittest.main()

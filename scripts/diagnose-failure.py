@@ -98,16 +98,18 @@ def record_retrospective(repo_dir, task_id, model, signature, reason, metrics=No
 
 
 def main():
-    if len(sys.argv) < 4:
-        print("Usage: diagnose-failure.py <worktree_or_repo> <task_id> <model> [log_path] [duration_seconds]")
+    skip_model_abort = "--skip-model-abort" in sys.argv[1:]
+    args = [a for a in sys.argv[1:] if a != "--skip-model-abort"]
+    if len(args) < 3:
+        print("Usage: diagnose-failure.py <worktree_or_repo> <task_id> <model> [log_path] [duration_seconds] [--skip-model-abort]")
         sys.exit(1)
 
-    worktree = os.path.abspath(sys.argv[1])
-    task_id = sys.argv[2]
-    model = sys.argv[3]
-    log_path = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] != "" else os.path.join(worktree, ".amase-worker.log")
-    duration = int(sys.argv[5]) if len(sys.argv) > 5 and sys.argv[5] != "" else 0
-    status_override = sys.argv[6] if len(sys.argv) > 6 else ""
+    worktree = os.path.abspath(args[0])
+    task_id = args[1]
+    model = args[2]
+    log_path = args[3] if len(args) > 3 and args[3] != "" else os.path.join(worktree, ".amase-worker.log")
+    duration = int(args[4]) if len(args) > 4 and args[4] != "" else 0
+    status_override = args[5] if len(args) > 5 else ""
 
     # Find the target git repo root (worktree parent or target)
     try:
@@ -136,6 +138,9 @@ def main():
         sys.exit(0)
 
     signature, reason, metrics = diagnose_log(log_path, repo_dir=worktree)
+    if skip_model_abort and signature == "MODEL_ABORT":
+        print(f"[FlightRecorder] Skipping {signature} logging for {task_id} ({model}).")
+        sys.exit(0)
     record_retrospective(target_repo, task_id, model, signature, reason, metrics, duration)
 
 
