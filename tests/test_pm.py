@@ -649,6 +649,45 @@ class TestProjectManager(unittest.TestCase):
             self.assertNotIn("scripts/deferred.py", files_section)
             self.assertIn("scripts/promoted.py", files_section)
 
+    def test_collect_status_summary_is_single_line(self):
+        with patch("pm.status_mod.detect_project_type", return_value="python"), \
+             patch("pm.status_mod.get_git_state", return_value="Clean"), \
+             patch("pm.status_mod.get_backlog_stats", return_value=("TASK-42: Compact", 2, 10)):
+            summary = pm.collect_status_summary(".")
+
+        self.assertNotIn("\n", summary)
+        self.assertIn("Project: python", summary)
+        self.assertIn("Tree: Clean", summary)
+        self.assertIn("Backlog: 8/10 done, 2 pending", summary)
+        self.assertIn("Next: TASK-42: Compact", summary)
+
+    def test_format_toon_list_and_compact_pm_prompt_lists(self):
+        self.assertEqual(pm.format_toon_list("files", []), "")
+        self.assertEqual(pm.format_toon_list("files", ["  ", "\n"]), "")
+        self.assertEqual(
+            pm.format_toon_list("files", ["a.py", "b\tc.py\n"]),
+            "files[2]: a.py\tb c.py",
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+            with open(backlog_path, "w") as f:
+                f.write("- [x] **TASK-10: Bootstrap CLI**\n- [ ] **TASK-11: Add Retry**\n")
+
+            with patch("pm.scout.list_repo_files", return_value=["amase", "scripts/pm.py"]), \
+                 patch("pm.collect_status_summary", return_value="Project: python | Tree: Clean | Backlog: 1/2 done, 1 pending"):
+                prompt = pm.build_decomposition_prompt(
+                    objective="Compact prompt",
+                    backlog_path=backlog_path,
+                    repo_dir=tmpdir,
+                )
+
+        self.assertIn("PROJECT STATUS: Project: python | Tree: Clean | Backlog: 1/2 done, 1 pending", prompt)
+        self.assertIn("files[2]: amase\tscripts/pm.py", prompt)
+        self.assertIn("titles[2]: Bootstrap CLI\tAdd Retry", prompt)
+        self.assertNotIn("- scripts/pm.py", prompt)
+        self.assertNotIn("- Bootstrap CLI", prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

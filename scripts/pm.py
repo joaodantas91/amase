@@ -115,6 +115,14 @@ def next_task_number(
     return max_num + 1
 
 
+def format_toon_list(name: str, items: list[str], delimiter: str = "\t") -> str:
+    """Format a list of strings as a compact TOON/TSV single-line array."""
+    cleaned = [" ".join(str(item).split()) for item in items if str(item).strip()]
+    if not cleaned:
+        return ""
+    return f"{name}[{len(cleaned)}]: {delimiter.join(cleaned)}"
+
+
 def collect_status_summary(repo_dir: str, status_input: str = "") -> str:
     """Resolve status context from explicit text/file or live repository inspection."""
     if status_input:
@@ -125,14 +133,14 @@ def collect_status_summary(repo_dir: str, status_input: str = "") -> str:
     ptype = status_mod.detect_project_type(repo_dir)
     git_state = status_mod.get_git_state(repo_dir)
     next_task, pending_count, total = status_mod.get_backlog_stats(repo_dir)
-    lines = [
-        f"Project Type: {ptype}",
-        f"Working Tree: {git_state}",
-        f"Backlog: {total - pending_count}/{total} completed, {pending_count} pending",
+    parts = [
+        f"Project: {ptype}",
+        f"Tree: {git_state}",
+        f"Backlog: {total - pending_count}/{total} done, {pending_count} pending",
     ]
     if next_task:
-        lines.append(f"Next Active Task: {next_task}")
-    return "\n".join(lines)
+        parts.append(f"Next: {next_task}")
+    return " | ".join(parts)
 
 
 def _collect_prompt_context(
@@ -165,18 +173,16 @@ def _collect_prompt_context(
         f"\nPROJECT SCOPE BOUNDARIES (STRICTLY ENFORCE):\n{scope}\n"
         if scope else ""
     )
-    status_section = f"\nPROJECT STATUS:\n{status_summary}\n" if status_summary else ""
+    status_section = f"\nPROJECT STATUS: {status_summary}\n" if status_summary else ""
+    files_toon = format_toon_list("files", files)
     files_section = (
-        "\nEXISTING REPOSITORY FILES (via git ls-files):\n"
-        + "\n".join(f"- {path}" for path in files)
-        + "\n"
-        if files else ""
+        f"\nEXISTING REPOSITORY FILES (via git ls-files):\n{files_toon}\n"
+        if files_toon else ""
     )
+    titles_toon = format_toon_list("titles", recent_titles)
     existing_section = (
-        "\nEXISTING BACKLOG TITLES (DO NOT DUPLICATE):\n"
-        + "\n".join(f"- {title}" for title in recent_titles)
-        + "\n"
-        if recent_titles else ""
+        f"\nEXISTING BACKLOG TITLES (DO NOT DUPLICATE):\n{titles_toon}\n"
+        if titles_toon else ""
     )
     backlog_section = f"\nRECENT BACKLOG:\n{backlog_tail}\n" if backlog_tail else ""
     context_sections = f"{status_section}{scope_section}{files_section}{existing_section}{backlog_section}"
