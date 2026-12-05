@@ -752,3 +752,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update `scripts/dispatch-worker.sh` to prefer `tmux` first in terminal discovery (unless `AMASE_TERMINAL`/`TERMINAL` is set) and add a `tmux` branch in `launch_worker_ui()` using detached `new-session`/`new-window` (`-d`) in session `amase`, covered by unit tests in `tests/test_cli_wiring.py`.
   - **Files:** `scripts/dispatch-worker.sh`, `tests/test_cli_wiring.py`
   - **Criteria:** `python3 -m unittest tests/test_cli_wiring.py` exits 0.
+
+- [x] **TASK-154: Remove hardcoded /home/joao paths and fix agy models**
+  - **Goal:** Update `scripts/fleet.py` to resolve `opencode`/`agy` via `shutil.which` and `os.path.expanduser` instead of `/home/joao`, fix `agy list` to `agy models` in `get_models()`, and add unit tests in `tests/test_fleet.py`.
+  - **Files:** `scripts/fleet.py`, `tests/test_fleet.py`
+  - **Criteria:** `python3 -m unittest tests/test_fleet.py` exits 0.
