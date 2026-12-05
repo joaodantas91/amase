@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-02: Add P0‑P3 priority, Depends parsing, cycle‑safe reorder_backlog helper, and tests**
-  - **Goal:** Extend `scripts/archive_backlog.py` to recognize priority flags P0‑P3 and a `Depends:` field, implement a `reorder_backlog` helper that reorders entries respecting dependencies while detecting cycles, and provide a passing unit‑test suite in `tests/test_archive_backlog.py`.
-  - **Files:** `scripts/archive_backlog.py`, `tests/test_archive_backlog.py`
-  - **Criteria:** `.amase/test-gate.sh` exits with code 0.
-
 - [ ] **TASK-03: Add “reorder” subcommand to amase CLI**
   - **Goal:** Implement a new `amase reorder` command that calls the `reorder_backlog` helper from `scripts/archive_backlog.py` and verify its behavior with a unit test.
   - **Files:** `amase`, `scripts/archive_backlog.py`, `tests/test_amase_reorder.py`
