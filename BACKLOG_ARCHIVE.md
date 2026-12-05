@@ -622,3 +622,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Add `scripts/fleet.py` that scans agy and OpenCode model directories, caches the discovered model IDs in a JSON file, and exposes a `get_models()` helper.
   - **Files:** `scripts/fleet.py`
   - **Criteria:** `grep -q 'def get_models' scripts/fleet.py && grep -q 'CACHE_FILE' scripts/fleet.py && python -m py_compile scripts/fleet.py && .amase/test-gate.sh`
+
+- [x] **TASK-125: Build defer manager module and unit tests**
+  - **Goal:** Create `scripts/defer.py` to add, list, and promote `DEFER-XX` items in `.amase/discovery.md` and check `is_blocked_path()` against `.amase/scope.md` and `.amase/discovery.md`, covered by unit tests in `tests/test_defer.py`.
+  - **Files:** `scripts/defer.py`, `tests/test_defer.py`
+  - **Criteria:** `python3 -m unittest tests/test_defer.py` exits 0.
