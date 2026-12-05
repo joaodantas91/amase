@@ -6,8 +6,3 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 ---
 
 ## Active Queue
-
-- [x] **TASK-145: Preserve nocompress blocks in prune-prompt.py**
-  - **Goal:** Update `scripts/prune-prompt.py` to preserve `<!-- nocompress -->` blocks intact during prompt pruning and verify with `tests/test_reviewer.py`.
-  - **Files:** `scripts/prune-prompt.py`, `tests/test_reviewer.py`
-  - **Criteria:** `python3 -m unittest tests/test_reviewer.py`

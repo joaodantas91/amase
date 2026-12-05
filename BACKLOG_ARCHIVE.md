@@ -707,3 +707,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update `scripts/reviewer.py` to cap findings at `<=8` with compact output and add unit tests in `tests/test_reviewer.py`.
   - **Files:** `scripts/reviewer.py`, `tests/test_reviewer.py`
   - **Criteria:** `python3 -m unittest tests/test_reviewer.py`
+
+- [x] **TASK-145: Preserve nocompress blocks in prune-prompt.py**
+  - **Goal:** Update `scripts/prune-prompt.py` to preserve `<!-- nocompress -->` blocks intact during prompt pruning and verify with `tests/test_reviewer.py`.
+  - **Files:** `scripts/prune-prompt.py`, `tests/test_reviewer.py`
+  - **Criteria:** `python3 -m unittest tests/test_reviewer.py`
