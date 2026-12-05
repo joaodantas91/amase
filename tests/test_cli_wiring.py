@@ -1216,6 +1216,21 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             self.assertEqual(tmux_args[:5], ["new-session", "-d", "-s", "amase-TASK-153", "-c"])
             self.assertEqual(tmux_args[5], worktree)
 
+    def test_scripts_have_no_hardcoded_master_key_or_user_paths(self):
+        """Verify CLI wiring scripts contain no hardcoded sk-amase-master-key or user home paths."""
+        targets = [
+            os.path.join(REPO_ROOT, "scripts", "designer.py"),
+            os.path.join(REPO_ROOT, "scripts", "test-wiring.sh"),
+            os.path.join(REPO_ROOT, "scripts", "run-task.sh"),
+            os.path.join(REPO_ROOT, "scripts", "settle-task.sh"),
+        ]
+        user_path_re = re.compile(r"(?:/home/[a-zA-Z0-9._-]+|/Users/[a-zA-Z0-9._-]+)")
+        for path in targets:
+            with open(path, "r", encoding="utf-8") as f:
+                content = f.read()
+            self.assertNotIn("sk-amase-master-key", content, f"Hardcoded key in {path}")
+            self.assertIsNone(user_path_re.search(content), f"Hardcoded user path in {path}")
+
 
 if __name__ == "__main__":
     unittest.main()

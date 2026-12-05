@@ -257,7 +257,7 @@ for F_CACHE in "${FRAMEWORK_CACHES[@]}"; do
 done
 
 # Ensure Orca knows this repo and exposes its worktrees
-ORCA_SHIM="/home/joao/.config/orca/linux-orca-cli-shim/orca"
+ORCA_SHIM="${ORCA_SHIM:-$HOME/.config/orca/linux-orca-cli-shim/orca}"
 if [[ -x "$ORCA_SHIM" ]] && "$ORCA_SHIM" status >/dev/null 2>&1; then
   "$ORCA_SHIM" repo add --path "$TARGET_REPO" >/dev/null 2>&1 || true
   "$ORCA_SHIM" repo set --repo "path:$TARGET_REPO" --external-worktree-visibility show >/dev/null 2>&1 || true
@@ -349,7 +349,9 @@ fi
 
 # 5. Export LiteLLM Gateway Endpoint for worker agents
 export OPENAI_BASE_URL="http://localhost:4000/v1"
-export OPENAI_API_KEY="sk-amase-master-key"
+if [[ -z "${OPENAI_API_KEY:-}" && -n "${LITELLM_MASTER_KEY:-}" ]]; then
+  export OPENAI_API_KEY="$LITELLM_MASTER_KEY"
+fi
 export OPENAI_MODEL_NAME="coding-fleet"
 
 echo "[+] Environment configured to route through LiteLLM Proxy (:4000 -> coding-fleet)."
