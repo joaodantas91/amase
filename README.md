@@ -127,6 +127,39 @@ amase research --dry-run --repo ./my-project "CLI routing"
 
 ---
 
+### `amase sentinel [dir] [options]`
+
+Runs the Sentinel security audit persona against a repository git diff (`--base`, `--repo`, `--dry-run`, `--apply`).
+
+```bash
+amase sentinel --dry-run
+amase sentinel --repo ./my-project --base HEAD~1 --apply
+```
+
+---
+
+### `amase review [dir] [options]`
+
+Runs the Reviewer code quality persona against a repository git diff (`--base`, `--repo`, `--files`, `--dry-run`, `--json`).
+
+```bash
+amase review --dry-run
+amase review --repo ./my-project --base HEAD~1 --json
+```
+
+---
+
+### `amase scout [options]`
+
+Runs the Scout discovery persona to propose prioritized `TASK-XX` backlog items (`--roadmap`, `--backlog`, `--objective`, `--dry-run`, `--apply`).
+
+```bash
+amase scout --dry-run
+amase scout --objective "Add health check endpoint" --dry-run
+```
+
+---
+
 ### `amase stats [dir]`
 
 Displays the telemetry ledger showing task timestamps, persona roles (Builder, Project Manager, Researcher, Sentinel, Scout, Designer), model usage, exact token counts (input/output), durations, commit hashes, and tier cost ($0 for free-tier fleet).

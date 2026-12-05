@@ -255,6 +255,9 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             "amase init",
             "amase doctor",
             "amase research",
+            "amase sentinel",
+            "amase review",
+            "amase scout",
             "amase parallel",
             "amase abort",
             "amase task",
@@ -296,6 +299,63 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             self.assertIn(section_token, readme, f"{section_token} missing from README.md")
 
         self.assertNotIn("/home/joao/dev/orchestrator", readme)
+
+    def test_amase_sentinel_routes_to_sentinel_script(self):
+        help_res = subprocess.run(
+            [AMASE_BIN, "sentinel", "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(help_res.returncode, 0, help_res.stderr)
+        self.assertIn("AMASE Sentinel Persona Runner", help_res.stdout)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dry_res = subprocess.run(
+                [AMASE_BIN, "sentinel", "--repo", tmpdir, "--dry-run"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(dry_res.returncode, 0, dry_res.stderr)
+
+    def test_amase_review_routes_to_reviewer_script(self):
+        help_res = subprocess.run(
+            [AMASE_BIN, "review", "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(help_res.returncode, 0, help_res.stderr)
+        self.assertIn("AMASE Reviewer Persona Runner", help_res.stdout)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dry_res = subprocess.run(
+                [AMASE_BIN, "review", "--repo", tmpdir, "--dry-run"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(dry_res.returncode, 0, dry_res.stderr)
+
+    def test_amase_scout_routes_to_scout_script(self):
+        help_res = subprocess.run(
+            [AMASE_BIN, "scout", "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(help_res.returncode, 0, help_res.stderr)
+        self.assertIn("Scout Persona Discovery", help_res.stdout)
+
+        dry_res = subprocess.run(
+            [AMASE_BIN, "scout", "--objective", "Verify CLI routing", "--dry-run"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(dry_res.returncode, 0, dry_res.stderr)
+        self.assertIn("TASK-99: Verify CLI routing", dry_res.stdout)
 
 
 if __name__ == "__main__":

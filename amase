@@ -38,6 +38,9 @@ CORE COMMANDS:
   amase init [dir]                Initialize project with .amase governance files
   amase doctor [dir] [--heal]     Verify environment, models, and project governance
   amase research [options]        Run read-only codebase and dependency research brief
+  amase sentinel [dir] [options]  Run Sentinel security audit persona against git diff
+  amase review [dir] [options]    Run Reviewer code quality persona against git diff
+  amase scout [options]           Run Scout discovery persona to propose backlog tasks
   amase parallel [dir] [opts]     Dispatch non-conflicting tasks concurrently in parallel worktrees
   amase abort <task_id> [dir]     Safely unmount worktree and prune task branch
   amase task [--dry-run] <goal>   Decompose objective via Project Manager and append to BACKLOG.md
@@ -184,6 +187,21 @@ fi
 if [[ "${1:-}" == "research" ]]; then
   shift
   exec "$SCRIPT_DIR/scripts/research.py" "$@"
+fi
+
+if [[ "${1:-}" == "sentinel" ]]; then
+  shift
+  exec "$SCRIPT_DIR/scripts/sentinel.py" "$@"
+fi
+
+if [[ "${1:-}" == "review" ]]; then
+  shift
+  exec "$SCRIPT_DIR/scripts/reviewer.py" "$@"
+fi
+
+if [[ "${1:-}" == "scout" ]]; then
+  shift
+  exec "$SCRIPT_DIR/scripts/scout.py" "$@"
 fi
 
 if [[ "${1:-}" == "abort" ]]; then
