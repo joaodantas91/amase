@@ -662,3 +662,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Add `.amase/failures/` to `.gitignore` and `scripts/init-project.sh`, and untrack committed `.amase/failures/TASK-02.*` files.
   - **Files:** `.gitignore`, `scripts/init-project.sh`
   - **Criteria:** `git check-ignore -q .amase/failures/ && test -z "$(git ls-files .amase/failures/)" && grep -q '\.amase/failures/' scripts/init-project.sh`
+
+- [x] **TASK-136: Isolate failure tests to tempdir**
+  - **Goal:** Isolate failure artifact tests to a temporary directory in `tests/test_run_task.py` so test runs do not write to `.amase/failures/`.
+  - **Files:** `tests/test_run_task.py`
+  - **Criteria:** `python3 -m unittest tests/test_run_task.py`
