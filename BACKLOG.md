@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-03: Add “reorder” subcommand to amase CLI**
-  - **Goal:** Implement a new `amase reorder` command that calls the `reorder_backlog` helper from `scripts/archive_backlog.py` and verify its behavior with a unit test.
-  - **Files:** `amase`, `scripts/archive_backlog.py`, `tests/test_amase_reorder.py`
-  - **Criteria:** `.amase/test-gate.sh` exits with code 0.
-
 - [ ] **TASK-04: Forward `amase task --remove` flag to `scripts/pm.py` with CLI wiring test**
   - **Goal:** Update `amase` to forward the `task --remove` flag to `scripts/pm.py` and add a unit test verifying the CLI wiring in `tests/test_cli_wiring.py`.
   - **Files:** `amase`, `tests/test_cli_wiring.py`
