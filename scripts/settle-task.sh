@@ -161,6 +161,23 @@ if ! git -C "$TARGET_REPO" merge --ff-only "$BRANCH_NAME" >/dev/null 2>&1; then
 fi
 echo "[+] Merged $BRANCH_NAME into main."
 
+# Record changelog entry under [Unreleased] from the merged task commit.
+if [[ -f "$ORCHESTRATOR_DIR/scripts/release.py" ]]; then
+  echo "[+] Recording changelog entry for $TASK_ID..."
+  TASK_COMMIT_MSG="$(git -C "$TARGET_REPO" log -1 --pretty=%s "$BRANCH_NAME" 2>/dev/null || true)"
+  RELEASE_ARGS=(--repo "$TARGET_REPO" --task "$TASK_ID")
+  if [[ -n "$TASK_COMMIT_MSG" ]]; then
+    RELEASE_ARGS+=(--message "$TASK_COMMIT_MSG")
+  fi
+  python3 "$ORCHESTRATOR_DIR"/scripts/release.py record-unreleased "${RELEASE_ARGS[@]}" \
+    || echo "[-] Warning: Changelog recording failed, continuing settlement."
+  if [[ -f "$TARGET_REPO/CHANGELOG.md" ]]; then
+    git -C "$TARGET_REPO" add "$TARGET_REPO/CHANGELOG.md"
+    git -C "$TARGET_REPO" -c user.name="AMASE Settle" -c user.email="settle@amase.local" \
+      commit -m "chore(settle): record $TASK_ID in CHANGELOG.md" >/dev/null 2>&1 || true
+  fi
+fi
+
 # --- Post-merge invariant violation check ---
 echo "[+] Running post-merge invariant violation check..."
 INV_DIFF="$DIFF_CONTENT"

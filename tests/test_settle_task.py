@@ -45,11 +45,20 @@ class TestSettleTaskInvocation(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
 
 
-class TestSettleTaskShebang:
+class TestSettleTaskShebang(unittest.TestCase):
     def test_bash_shebang(self):
         with open(SETTLE_TASK, "r", encoding="utf-8") as f:
             first_line = f.readline().strip()
         self.assertEqual(first_line, "#!/usr/bin/env bash")
+
+    def test_records_unreleased_changelog_on_merge(self):
+        with open(SETTLE_TASK, "r", encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn("release.py record-unreleased", content)
+        merge_idx = content.index('Merged $BRANCH_NAME into main.')
+        record_idx = content.index("release.py record-unreleased")
+        self.assertGreater(record_idx, merge_idx)
+        self.assertIn("CHANGELOG.md", content[record_idx:])
 
 
 if __name__ == "__main__":
