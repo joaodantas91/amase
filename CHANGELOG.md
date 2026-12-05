@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Fixed
 - fix(TASK-151): extract worker header Goal and Files from BACKLOG.md
+- fix(TASK-152): remove default notify-send alerts in amase
 
 ## [3.7.0] - 2026-12-05
 ### Added
