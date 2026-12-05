@@ -762,3 +762,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update `scripts/status.py` to resolve `opencode`/`agy` via `shutil.which` and `os.path.expanduser` instead of hardcoded `/home/joao` paths, and cover the resolution logic in `tests/test_fleet.py`.
   - **Files:** `scripts/status.py`, `tests/test_fleet.py`
   - **Criteria:** `python3 -m unittest tests/test_fleet.py` exits 0.
+
+- [x] **TASK-156: Remove leftover sk-amase-master-key and user paths**
+  - **Goal:** Update `scripts/designer.py` and `scripts/test-wiring.sh` to drop hardcoded `sk-amase-master-key` defaults and use environment variables instead.
+  - **Files:** `scripts/designer.py`, `scripts/test-wiring.sh`
+  - **Criteria:** `python3 -m unittest tests/test_cli_wiring.py` exits 0.
