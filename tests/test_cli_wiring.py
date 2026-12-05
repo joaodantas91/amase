@@ -299,6 +299,10 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             self.assertIn(section_token, readme, f"{section_token} missing from README.md")
 
         self.assertNotIn("/home/joao/dev/orchestrator", readme)
+        self.assertNotIn("litellm", readme.lower())
+        self.assertNotIn(":4000", readme)
+        self.assertLessEqual(len(readme.splitlines()), 220)
+        self.assertTrue(os.path.isfile(os.path.join(REPO_ROOT, "LICENSE")))
 
     def test_amase_sentinel_routes_to_sentinel_script(self):
         help_res = subprocess.run(
