@@ -117,6 +117,39 @@ class TestDiagnose(unittest.TestCase):
             content = f.read()
         self.assertIn("--skip-model-abort", content)
 
+    def test_diagnose_compiler_error_includes_concrete_line(self):
+        log = self._create_log("ok\nsrc/app.ts:12:5 - error TS2322: Type 'string' is not assignable to type 'number'.\n")
+        sig, reason, _ = diagnose.diagnose_log(log)
+        self.assertEqual(sig, "COMPILER_ERROR")
+        self.assertIn("TS2322", reason)
+
+    def test_main_status_override_accepts_custom_reason(self):
+        retro_file = os.path.join(self.temp_dir.name, "retrospectives.jsonl")
+        orig_get_path = diagnose.get_global_retro_path
+        orig_argv = sys.argv
+        diagnose.get_global_retro_path = lambda: retro_file
+        sys.argv = [
+            "diagnose-failure.py",
+            self.temp_dir.name,
+            "TASK-133",
+            "test-model",
+            "",
+            "1",
+            "FORBIDDEN_FILE",
+            "Forbidden file changed: .amase/scope.md",
+        ]
+        try:
+            with self.assertRaises(SystemExit) as cm:
+                diagnose.main()
+            self.assertEqual(cm.exception.code, 0)
+            with open(retro_file, encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn("FORBIDDEN_FILE", content)
+            self.assertIn("Forbidden file changed: .amase/scope.md", content)
+        finally:
+            diagnose.get_global_retro_path = orig_get_path
+            sys.argv = orig_argv
+
 
 if __name__ == "__main__":
     unittest.main()

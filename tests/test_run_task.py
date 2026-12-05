@@ -129,6 +129,40 @@ class TestRunTaskRetryAndSplit(unittest.TestCase):
         with open(os.path.join(self.repo_dir, ".worktrees", "TASK-97", ".amase-rules.md"), "r", encoding="utf-8") as f:
             self.assertIn("Build failed attempt 2", f.read())
 
+    def test_persisted_failure_reason_file_surfaced_on_retry(self):
+        fail_dir = os.path.join(self.repo_dir, ".amase", "failures")
+        os.makedirs(fail_dir, exist_ok=True)
+        with open(os.path.join(fail_dir, "TASK-96.reason"), "w", encoding="utf-8") as f:
+            f.write("Test gate failed in worktree: AssertionError: expected 1 got 2\n")
+        with open(os.path.join(fail_dir, "TASK-96.log"), "w", encoding="utf-8") as f:
+            f.write("Traceback...\nAssertionError: expected 1 got 2\n")
+
+        res = subprocess.run(
+            [
+                RUN_TASK,
+                "--repo",
+                self.repo_dir,
+                "--task",
+                "TASK-96",
+                "--failure-output",
+                os.path.join(fail_dir, "TASK-96.log"),
+                "--retry-count",
+                "1",
+            ],
+            env=self._env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        wt = os.path.join(self.repo_dir, ".worktrees", "TASK-96")
+        with open(os.path.join(wt, ".amase-retry-feedback.txt"), "r", encoding="utf-8") as f:
+            feedback = f.read()
+        self.assertIn("Failure reason: Test gate failed in worktree: AssertionError: expected 1 got 2", feedback)
+        with open(os.path.join(wt, ".amase-rules.md"), "r", encoding="utf-8") as f:
+            rules = f.read()
+        self.assertIn("Test gate failed in worktree: AssertionError: expected 1 got 2", rules)
+
 
 if __name__ == "__main__":
     unittest.main()

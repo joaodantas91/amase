@@ -65,7 +65,53 @@ BRANCH_NAME="feature/$TASK_ID"
   fi
 BACKLOG_FILE="$TARGET_REPO/BACKLOG.md"
 AUDIT_FILE="$TARGET_REPO/AUDIT.md"
+FAILURE_DIR="$TARGET_REPO/.amase/failures"
+FAILURE_REASON_FILE="$FAILURE_DIR/$TASK_ID.reason"
+FAILURE_LOG_FILE="$FAILURE_DIR/$TASK_ID.log"
+FAILURE_COUNT_FILE="$FAILURE_DIR/$TASK_ID.count"
 PTYXIS_BIN='/usr/bin/ptyxis'
+
+record_settlement_failure() {
+  local sig="$1"
+  local reason="$2"
+  local detail="${3:-}"
+  mkdir -p "$FAILURE_DIR"
+  printf "%s\n" "$reason" > "$FAILURE_REASON_FILE"
+  if [[ -n "$detail" ]]; then
+    printf "%s\n" "$detail" | tail -n 30 > "$FAILURE_LOG_FILE"
+  else
+    printf "%s\n" "$reason" > "$FAILURE_LOG_FILE"
+  fi
+  local prev_cnt=0
+  if [[ -f "$FAILURE_COUNT_FILE" ]]; then
+    prev_cnt=$(cat "$FAILURE_COUNT_FILE" 2>/dev/null || echo 0)
+    [[ "$prev_cnt" =~ ^[0-9]+$ ]] || prev_cnt=0
+  fi
+  echo $((prev_cnt + 1)) > "$FAILURE_COUNT_FILE"
+  if [[ -f "$ORCHESTRATOR_DIR/scripts/diagnose-failure.py" ]]; then
+    python3 "$ORCHESTRATOR_DIR/scripts/diagnose-failure.py" "$TARGET_REPO" "$TASK_ID" "${META_MODEL:-unknown}" "" 0 "$sig" "$reason" 2>/dev/null || true
+  fi
+}
+
+run_worktree_gate() {
+  local label="$1"
+  shift
+  local gate_tmp
+  gate_tmp=$(mktemp /tmp/amase-settle-gate.XXXXXX)
+  if ! (cd "$WORKTREE_PATH" && ./.amase/test-gate.sh "$@") >"$gate_tmp" 2>&1; then
+    cat "$gate_tmp"
+    local gate_err
+    gate_err=$(grep -iE "error|fail|syntax|exception|assert|traceback|not executable" "$gate_tmp" | tail -n 5 | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-160 || true)
+    [[ -z "$gate_err" ]] && gate_err=$(tail -n 3 "$gate_tmp" | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-160 || true)
+    local reason="$label failed in worktree${gate_err:+: $gate_err}"
+    echo "[-] $reason"
+    record_settlement_failure "COMPILER_ERROR" "$reason" "$(cat "$gate_tmp")"
+    rm -f "$gate_tmp"
+    exit 1
+  fi
+  cat "$gate_tmp"
+  rm -f "$gate_tmp"
+}
 
 echo "========================================================"
 echo " AMASE Deterministic One-Click Settlement"
@@ -99,19 +145,15 @@ fi
 
 # 1. Run .amase/test-gate.sh in the worktree. Exit 1 on failure.
 if [[ ! -x "$WORKTREE_PATH/.amase/test-gate.sh" ]]; then
-  echo "[-] Error: .amase/test-gate.sh not found or not executable in $WORKTREE_PATH"
+  REASON=".amase/test-gate.sh not found or not executable in $WORKTREE_PATH"
+  echo "[-] Error: $REASON"
+  record_settlement_failure "TEST_GATE_MISSING" "$REASON"
   exit 1
 fi
 echo "[+] Running targeted test gate in worktree..."
-(cd "$WORKTREE_PATH" && ./.amase/test-gate.sh --diff-only) || {
-  echo "[-] Targeted test gate failed in worktree $WORKTREE_PATH"
-  exit 1
-}
+run_worktree_gate "Targeted test gate" --diff-only
 echo "[+] Running full .amase/test-gate.sh in worktree..."
-(cd "$WORKTREE_PATH" && ./.amase/test-gate.sh) || {
-  echo "[-] Test gate failed in worktree $WORKTREE_PATH"
-  exit 1
-}
+run_worktree_gate "Test gate"
 echo "[+] Test gate passed."
 
 # 2. Audit git diff between main and HEAD (worktree branch) for changes and forbidden files.
@@ -120,7 +162,9 @@ CHANGED_FILES=$(git -C "$TARGET_REPO" diff --name-only "main..$BRANCH_NAME" 2>/d
 DIFF_CONTENT=$(git -C "$TARGET_REPO" diff "main..$BRANCH_NAME" 2>/dev/null || true)
 
 if [[ -z "$CHANGED_FILES" ]]; then
-  echo "[-] Settlement Error: No commits or changes found on $BRANCH_NAME. Nothing to settle."
+  REASON="No commits or changes found on $BRANCH_NAME"
+  echo "[-] Settlement Error: $REASON. Nothing to settle."
+  record_settlement_failure "EMPTY_DIFF" "$REASON"
   exit 1
 fi
 
@@ -128,22 +172,26 @@ fi
 # Functional prompt engineering files (personas/*.md, prompts/*.md) are valid code changes.
 SOURCE_CHANGES=$(echo "$CHANGED_FILES" | grep -vE '^\.amase/|^\.amase-|\.amase_|telemetry\.jsonl|^(BACKLOG|AUDIT|README|ROADMAP|AGENTS|CHANGELOG)\.md$' || true)
 if [[ -z "$SOURCE_CHANGES" ]]; then
+  MOD_LIST=$(echo "$CHANGED_FILES" | tr '\n' ' ' | sed 's/ *$//')
+  REASON="Empty diff: only internal governance/metadata files modified ($MOD_LIST)"
   echo "[-] Settlement Error: No functional source or test code changes found on $BRANCH_NAME."
-  echo "[-] Only internal governance/metadata files were modified: $(echo $CHANGED_FILES | tr '\n' ' ')"
+  echo "[-] Only internal governance/metadata files were modified: $MOD_LIST"
   echo "[-] Rejecting empty settlement. Worker must implement actual code changes."
-  if [[ -f "$ORCHESTRATOR_DIR/scripts/diagnose-failure.py" ]]; then
-    python3 "$ORCHESTRATOR_DIR/scripts/diagnose-failure.py" "$TARGET_REPO" "$TASK_ID" "${META_MODEL:-unknown}" "" 0 "EMPTY_DIFF" 2>/dev/null || true
-  fi
+  record_settlement_failure "EMPTY_DIFF" "$REASON"
   exit 1
 fi
 
 if echo "$CHANGED_FILES" | grep -qE '^\.amase/scope\.md$'; then
-  echo "[-] Forbidden file changed: .amase/scope.md"
+  REASON="Forbidden file changed: .amase/scope.md"
+  echo "[-] $REASON"
+  record_settlement_failure "FORBIDDEN_FILE" "$REASON"
   exit 1
 fi
 
 if echo "$CHANGED_FILES" | grep -qE '(^|/)\.env$'; then
-  echo "[-] Forbidden file changed: .env cannot be committed to git."
+  REASON="Forbidden file changed: .env cannot be committed to git"
+  echo "[-] $REASON"
+  record_settlement_failure "FORBIDDEN_FILE" "$REASON"
   exit 1
 fi
 
@@ -154,10 +202,13 @@ echo "[+] Merging $BRANCH_NAME into main..."
 git -C "$TARGET_REPO" checkout main >/dev/null 2>&1
 if ! git -C "$TARGET_REPO" merge --ff-only "$BRANCH_NAME" >/dev/null 2>&1; then
   echo "[-] Fast-forward merge failed; trying normal merge..."
-  if ! git -C "$TARGET_REPO" merge "$BRANCH_NAME" >/dev/null 2>&1; then
-    echo "[-] Merge into main failed."
+  MERGE_ERR=$(git -C "$TARGET_REPO" merge "$BRANCH_NAME" 2>&1 >/dev/null) || {
+    MERGE_ERR_SHORT=$(echo "$MERGE_ERR" | tail -n 3 | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-160 || true)
+    REASON="Merge $BRANCH_NAME into main failed${MERGE_ERR_SHORT:+: $MERGE_ERR_SHORT}"
+    echo "[-] $REASON"
+    record_settlement_failure "MERGE_CONFLICT" "$REASON" "$MERGE_ERR"
     exit 1
-  fi
+  }
 fi
 echo "[+] Merged $BRANCH_NAME into main."
 
@@ -409,6 +460,7 @@ echo "[+] Telemetry recorded."
 
 # Record successful task completion to flight recorder (~/.amase/retrospectives.jsonl)
 python3 "$ORCHESTRATOR_DIR/scripts/diagnose-failure.py" "$TARGET_REPO" "$TASK_ID" "$META_MODEL" "" "$DURATION_SECONDS" "SUCCESS" 2>/dev/null || true
+rm -f "$FAILURE_REASON_FILE" "$FAILURE_LOG_FILE" "$FAILURE_COUNT_FILE"
 
 echo "========================================================"
 echo "[+] Settlement complete for $TASK_ID."

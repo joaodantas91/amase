@@ -669,11 +669,29 @@ except Exception:
   MAX_RETRIES=2
   ATTEMPT=0
   TASK_SUCCESS=false
+  FAILURE_REASON_FILE="$TARGET_DIR/.amase/failures/$TASK_ID.reason"
+  FAILURE_LOG_FILE="$TARGET_DIR/.amase/failures/$TASK_ID.log"
+  FAILURE_COUNT_FILE="$TARGET_DIR/.amase/failures/$TASK_ID.count"
+  LAST_FAIL_REASON=""
 
   while [[ $ATTEMPT -le $MAX_RETRIES ]]; do
     ATTEMPT=$((ATTEMPT + 1))
+    if [[ $ATTEMPT -gt 1 && -s "$FAILURE_REASON_FILE" ]]; then
+      LAST_FAIL_REASON=$(head -n 1 "$FAILURE_REASON_FILE" 2>/dev/null || true)
+      echo "[!] Retrying $TASK_ID (attempt $ATTEMPT/$((MAX_RETRIES + 1))) — previous failure: $LAST_FAIL_REASON"
+    fi
     echo "[+] Preparing worktree for $TASK_ID (attempt $ATTEMPT/$((MAX_RETRIES + 1)))..."
-    "$SCRIPT_DIR/scripts/run-task.sh" --repo "$TARGET_DIR" --task "$TASK_ID"
+    RUN_TASK_ARGS=(--repo "$TARGET_DIR" --task "$TASK_ID")
+    if [[ -s "$FAILURE_LOG_FILE" ]]; then
+      RUN_TASK_ARGS+=(--failure-output "$FAILURE_LOG_FILE")
+    fi
+    if [[ -f "$FAILURE_COUNT_FILE" ]]; then
+      RETRY_CNT=$(cat "$FAILURE_COUNT_FILE" 2>/dev/null || echo 0)
+      if [[ "$RETRY_CNT" =~ ^[0-9]+$ ]]; then
+        RUN_TASK_ARGS+=(--retry-count "$RETRY_CNT")
+      fi
+    fi
+    "$SCRIPT_DIR/scripts/run-task.sh" "${RUN_TASK_ARGS[@]}"
     WORKTREE_PATH="$TARGET_DIR/.worktrees/$TASK_ID"
 
     # 6. Dispatch Worker to implement the task
@@ -699,17 +717,26 @@ except Exception:
         render_task_banner "--task-complete" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "$FILES_LABEL" "$UPDATED_DONE" "$TOTAL_TASKS" "$ELAPSED_SECS"
         break
       else
-        echo "[-] Settlement rejected $TASK_ID (validation failed or empty diff). Cleaning worktree..."
+        FAIL_REASON=""
+        [[ -s "$FAILURE_REASON_FILE" ]] && FAIL_REASON=$(head -n 1 "$FAILURE_REASON_FILE" 2>/dev/null || true)
+        [[ -z "$FAIL_REASON" ]] && FAIL_REASON="SETTLEMENT_REJECTED"
+        LAST_FAIL_REASON="$FAIL_REASON"
+        echo "[-] Settlement rejected $TASK_ID: $FAIL_REASON. Cleaning worktree..."
         ELAPSED_SECS=$(( $(date +%s) - TASK_START_TS ))
-        render_task_banner "--task-fail" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "$FILES_LABEL" "$DONE_TASKS" "$TOTAL_TASKS" "$ELAPSED_SECS" "SETTLEMENT_REJECTED"
-        if [[ -f "$SCRIPT_DIR/scripts/diagnose-failure.py" ]]; then
+        render_task_banner "--task-fail" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "$FILES_LABEL" "$DONE_TASKS" "$TOTAL_TASKS" "$ELAPSED_SECS" "$FAIL_REASON"
+        if [[ ! -s "$FAILURE_REASON_FILE" && -f "$SCRIPT_DIR/scripts/diagnose-failure.py" ]]; then
           python3 "$SCRIPT_DIR/scripts/diagnose-failure.py" "$TARGET_DIR" "$TASK_ID" "settle-rejected" "" 0 "SETTLEMENT_REJECTED" 2>/dev/null || true
         fi
         "$SCRIPT_DIR/scripts/abort-task.sh" --repo "$TARGET_DIR" --task "$TASK_ID" 2>/dev/null || true
       fi
     else
+      FAIL_REASON=""
+      [[ -s "$FAILURE_REASON_FILE" ]] && FAIL_REASON=$(head -n 1 "$FAILURE_REASON_FILE" 2>/dev/null || true)
+      [[ -z "$FAIL_REASON" ]] && FAIL_REASON="WORKER_ATTEMPT_${ATTEMPT}_FAILED"
+      LAST_FAIL_REASON="$FAIL_REASON"
+      echo "[-] Worker attempt $ATTEMPT/$((MAX_RETRIES + 1)) failed for $TASK_ID: $FAIL_REASON"
       ELAPSED_SECS=$(( $(date +%s) - TASK_START_TS ))
-      render_task_banner "--task-fail" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "-" "$DONE_TASKS" "$TOTAL_TASKS" "$ELAPSED_SECS" "WORKER_ATTEMPT_${ATTEMPT}_FAILED"
+      render_task_banner "--task-fail" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "-" "$DONE_TASKS" "$TOTAL_TASKS" "$ELAPSED_SECS" "$FAIL_REASON"
       echo "[!] Cleaning worktree before next retry..."
       "$SCRIPT_DIR/scripts/abort-task.sh" --repo "$TARGET_DIR" --task "$TASK_ID" 2>/dev/null || true
       if [[ $ATTEMPT -le $MAX_RETRIES ]]; then
@@ -721,7 +748,7 @@ except Exception:
   done
 
   if [[ "$TASK_SUCCESS" == "false" ]]; then
-    echo "[-] Worker failed all $MAX_RETRIES retries on $TASK_ID. Worktree cleanly pruned. Halting autonomous loop for inspection."
+    echo "[-] Worker failed all $MAX_RETRIES retries on $TASK_ID${LAST_FAIL_REASON:+ ($LAST_FAIL_REASON)}. Worktree cleanly pruned. Halting autonomous loop for inspection."
     exit 1
   fi
 

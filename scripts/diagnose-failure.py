@@ -55,8 +55,19 @@ def diagnose_log(log_path, repo_dir=None):
         r'Export declaration conflicts|Cannot find module|npm ERR!|ELIFECYCLE|'
         r'TypeScript error|TypeError:)'
     )
-    if re.search(compiler_pattern, all_logs, re.IGNORECASE):
-        return "COMPILER_ERROR", "Worker code changes failed syntax, type check, or test gate.", metrics
+    m_comp = re.search(compiler_pattern, all_logs, re.IGNORECASE)
+    if m_comp:
+        # Extract the concrete matching line for diagnostic clarity
+        err_line = ""
+        for line in all_logs.splitlines():
+            if re.search(compiler_pattern, line, re.IGNORECASE):
+                err_line = " ".join(line.strip().split())[:160]
+                if err_line:
+                    break
+        reason = "Worker code changes failed syntax, type check, or test gate."
+        if err_line:
+            reason = f"{reason} ({err_line})"
+        return "COMPILER_ERROR", reason, metrics
 
     # 3. Socket stall check
     if "stall detected" in all_logs.lower() or (len(content.strip()) < 50 and not test_gate_error):
@@ -110,6 +121,7 @@ def main():
     log_path = args[3] if len(args) > 3 and args[3] != "" else os.path.join(worktree, ".amase-worker.log")
     duration = int(args[4]) if len(args) > 4 and args[4] != "" else 0
     status_override = args[5] if len(args) > 5 else ""
+    custom_reason = args[6] if len(args) > 6 and args[6] != "" else ""
 
     # Find the target git repo root (worktree parent or target)
     try:
@@ -126,7 +138,9 @@ def main():
         target_repo = worktree
 
     if status_override:
-        if status_override == "SUCCESS":
+        if custom_reason:
+            reason = custom_reason
+        elif status_override == "SUCCESS":
             reason = "Task completed and verified clean."
         elif status_override == "EMPTY_DIFF":
             reason = "Settlement rejected: No functional source or test code changes found on branch."

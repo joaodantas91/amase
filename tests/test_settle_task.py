@@ -1,7 +1,9 @@
 """Unit tests for settle-task.sh script."""
 
 import os
+import shutil
 import subprocess
+import tempfile
 import unittest
 
 SETTLE_TASK = os.path.join(
@@ -59,6 +61,102 @@ class TestSettleTaskShebang(unittest.TestCase):
         record_idx = content.index("release.py record-unreleased")
         self.assertGreater(record_idx, merge_idx)
         self.assertIn("CHANGELOG.md", content[record_idx:])
+
+
+class TestSettleTaskFailureReasons(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="amase-settle-test-")
+        self.repo_dir = os.path.join(self.tmpdir, "repo")
+        self.home_dir = os.path.join(self.tmpdir, "home")
+        os.makedirs(self.repo_dir)
+        os.makedirs(self.home_dir)
+        subprocess.run(["git", "init", "-b", "main"], cwd=self.repo_dir, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=self.repo_dir, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=self.repo_dir, check=True)
+        os.makedirs(os.path.join(self.repo_dir, ".amase"), exist_ok=True)
+        with open(os.path.join(self.repo_dir, "README.md"), "w", encoding="utf-8") as f:
+            f.write("init\n")
+        gate_path = os.path.join(self.repo_dir, ".amase", "test-gate.sh")
+        with open(gate_path, "w", encoding="utf-8") as f:
+            f.write("#!/usr/bin/env bash\nexit 0\n")
+        os.chmod(gate_path, 0o755)
+        subprocess.run(["git", "add", "."], cwd=self.repo_dir, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=self.repo_dir, check=True, capture_output=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _create_worktree(self, task_id):
+        wt = os.path.join(self.repo_dir, ".worktrees", task_id)
+        os.makedirs(os.path.dirname(wt), exist_ok=True)
+        subprocess.run(
+            ["git", "worktree", "add", "-b", f"feature/{task_id}", wt],
+            cwd=self.repo_dir,
+            check=True,
+            capture_output=True,
+        )
+        return wt
+
+    def _run_settle(self, task_id):
+        env = os.environ.copy()
+        env["HOME"] = self.home_dir
+        return subprocess.run(
+            ["bash", SETTLE_TASK, "--repo", self.repo_dir, "--task", task_id],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_test_gate_failure_persists_concrete_reason_and_log(self):
+        wt = self._create_worktree("TASK-201")
+        gate_path = os.path.join(wt, ".amase", "test-gate.sh")
+        with open(gate_path, "w", encoding="utf-8") as f:
+            f.write("#!/usr/bin/env bash\necho 'AssertionError: expected 200 got 500' >&2\nexit 1\n")
+        os.chmod(gate_path, 0o755)
+
+        res = self._run_settle("TASK-201")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("AssertionError: expected 200 got 500", res.stdout)
+
+        reason_file = os.path.join(self.repo_dir, ".amase", "failures", "TASK-201.reason")
+        log_file = os.path.join(self.repo_dir, ".amase", "failures", "TASK-201.log")
+        self.assertTrue(os.path.isfile(reason_file))
+        self.assertTrue(os.path.isfile(log_file))
+        with open(reason_file, encoding="utf-8") as f:
+            self.assertIn("AssertionError: expected 200 got 500", f.read())
+
+    def test_empty_diff_persists_concrete_governance_files_reason(self):
+        wt = self._create_worktree("TASK-202")
+        with open(os.path.join(wt, "README.md"), "w", encoding="utf-8") as f:
+            f.write("only docs\n")
+        subprocess.run(["git", "add", "README.md"], cwd=wt, check=True)
+        subprocess.run(["git", "commit", "-m", "docs only"], cwd=wt, check=True, capture_output=True)
+
+        res = self._run_settle("TASK-202")
+        self.assertNotEqual(res.returncode, 0)
+        reason_file = os.path.join(self.repo_dir, ".amase", "failures", "TASK-202.reason")
+        self.assertTrue(os.path.isfile(reason_file))
+        with open(reason_file, encoding="utf-8") as f:
+            reason = f.read()
+        self.assertIn("Empty diff", reason)
+        self.assertIn("README.md", reason)
+
+    def test_forbidden_scope_file_persists_concrete_reason(self):
+        wt = self._create_worktree("TASK-203")
+        with open(os.path.join(wt, ".amase", "scope.md"), "w", encoding="utf-8") as f:
+            f.write("hacked scope\n")
+        with open(os.path.join(wt, "app.py"), "w", encoding="utf-8") as f:
+            f.write("print('ok')\n")
+        subprocess.run(["git", "add", "."], cwd=wt, check=True)
+        subprocess.run(["git", "commit", "-m", "touch scope"], cwd=wt, check=True, capture_output=True)
+
+        res = self._run_settle("TASK-203")
+        self.assertNotEqual(res.returncode, 0)
+        reason_file = os.path.join(self.repo_dir, ".amase", "failures", "TASK-203.reason")
+        self.assertTrue(os.path.isfile(reason_file))
+        with open(reason_file, encoding="utf-8") as f:
+            self.assertIn("Forbidden file changed: .amase/scope.md", f.read())
 
 
 if __name__ == "__main__":

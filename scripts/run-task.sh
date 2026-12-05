@@ -91,6 +91,7 @@ done
 
 # 2. Capture previous failure output if stale worktree failed, then cleanup
 FAILURE_DIR="$TARGET_REPO/.amase/failures"
+FAILURE_REASON_FILE="$FAILURE_DIR/$TASK_ID.reason"
 FAILURE_LOG_FILE="$FAILURE_DIR/$TASK_ID.log"
 FAILURE_COUNT_FILE="$FAILURE_DIR/$TASK_ID.count"
 
@@ -111,10 +112,10 @@ if [ -d "$WORKTREE_PATH" ]; then
 fi
 
 # 2a. Resolve failure count and previous failure output; auto-split on repeated failure
-FAILURE_INFO=$(python3 - "$TARGET_REPO" "$TASK_ID" "$FAILURE_LOG_FILE" "$FAILURE_COUNT_FILE" "$FAILURE_OUTPUT_ARG" "$RETRY_COUNT_ARG" <<'PYEOF'
+FAILURE_INFO=$(python3 - "$TARGET_REPO" "$TASK_ID" "$FAILURE_LOG_FILE" "$FAILURE_COUNT_FILE" "$FAILURE_OUTPUT_ARG" "$RETRY_COUNT_ARG" "$FAILURE_REASON_FILE" <<'PYEOF'
 import json, os, sys
 
-repo_dir, task_id, log_file, count_file, arg_fail, arg_retry = sys.argv[1:7]
+repo_dir, task_id, log_file, count_file, arg_fail, arg_retry, reason_file = sys.argv[1:8]
 repo_abs = os.path.abspath(repo_dir)
 
 local_count = 0
@@ -175,6 +176,20 @@ elif os.path.isfile(log_file):
             failure_text = "".join(f.readlines()[-30:]).strip()
     except Exception:
         pass
+
+reason_summary = ""
+if os.path.isfile(reason_file):
+    try:
+        with open(reason_file, "r", encoding="utf-8", errors="replace") as f:
+            reason_summary = f.read().strip()
+    except Exception:
+        pass
+
+if reason_summary and reason_summary not in failure_text:
+    if failure_text:
+        failure_text = f"Failure reason: {reason_summary}\n{failure_text}"
+    else:
+        failure_text = reason_summary
 
 if not failure_text and retro_reason:
     failure_text = retro_reason

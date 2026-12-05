@@ -547,6 +547,45 @@ fi
 # Watchdog in coordinator session
 MAX_SECONDS=800
 ELAPSED=0
+persist_worker_failure() {
+  local default_reason="$1"
+  local parent_repo
+  parent_repo="$(cd "$WORKTREE/../.." 2>/dev/null && pwd || true)"
+  [[ -n "$parent_repo" ]] || return 0
+  local fail_dir="$parent_repo/.amase/failures"
+  local reason_file="$fail_dir/$TASK_NAME.reason"
+  local log_out="$fail_dir/$TASK_NAME.log"
+  local count_file="$fail_dir/$TASK_NAME.count"
+  mkdir -p "$fail_dir"
+
+  if [[ -f "$LOG_FILE" ]]; then
+    tail -n 30 "$LOG_FILE" > "$log_out" 2>/dev/null || true
+  fi
+
+  local prev_cnt=0
+  if [[ -f "$count_file" ]]; then
+    prev_cnt=$(cat "$count_file" 2>/dev/null || echo 0)
+    [[ "$prev_cnt" =~ ^[0-9]+$ ]] || prev_cnt=0
+  fi
+  echo $((prev_cnt + 1)) > "$count_file"
+
+  if [[ -f "$ORCHESTRATOR_DIR/scripts/diagnose-failure.py" && -f "$LOG_FILE" ]]; then
+    python3 - "$ORCHESTRATOR_DIR/scripts" "$LOG_FILE" "$WORKTREE" "$reason_file" "$default_reason" <<'PYEOF' 2>/dev/null || printf "%s\n" "$default_reason" > "$reason_file"
+import importlib.util, os, sys
+scripts_dir, log_file, worktree, reason_file, default_reason = sys.argv[1:6]
+spec = importlib.util.spec_from_file_location("diagnose_failure", os.path.join(scripts_dir, "diagnose-failure.py"))
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+sig, reason, _ = mod.diagnose_log(log_file, repo_dir=worktree)
+text = f"{sig}: {reason}" if reason else (sig or default_reason)
+with open(reason_file, "w", encoding="utf-8") as f:
+    f.write(text.strip() + "\n")
+PYEOF
+  else
+    printf "%s\n" "$default_reason" > "$reason_file"
+  fi
+}
+
 LAST_LOG_SIZE=0
 STALL_SECONDS=0
 
@@ -585,6 +624,7 @@ while [ $ELAPSED -lt $MAX_SECONDS ]; do
       fi
       sleep 1
     done
+    persist_worker_failure "FLEET_EXHAUSTED: All worker fleet models failed without producing a valid git commit"
     PARENT_REPO="$(cd "$WORKTREE/../.." 2>/dev/null && pwd || true)"
     "$ORCHESTRATOR_DIR/scripts/abort-task.sh" --repo "${PARENT_REPO:-$(pwd)}" --task "$TASK_NAME" 2>/dev/null || true
     exit 1
@@ -645,7 +685,8 @@ while [ $ELAPSED -lt $MAX_SECONDS ]; do
   fi
 done
 
-echo "[-] Dispatcher timeout (800s reached). Cleaning up worktree..."
+echo "[-] Dispatcher timeout (${MAX_SECONDS}s reached). Cleaning up worktree..."
+persist_worker_failure "SOCKET_STALL: Worker dispatcher timeout (${MAX_SECONDS}s reached)"
 PARENT_REPO="$(cd "$WORKTREE/../.." 2>/dev/null && pwd || true)"
 "$ORCHESTRATOR_DIR/scripts/abort-task.sh" --repo "${PARENT_REPO:-$(pwd)}" --task "$TASK_NAME" 2>/dev/null || true
 exit 1
