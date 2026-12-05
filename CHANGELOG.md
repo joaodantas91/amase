@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Fixed
 - fix(TASK-154): resolve opencode/agy via shutil.which/expanduser and fix agy models
+- fix(TASK-155): resolve opencode and agy dynamically in status.py
 
 ## [3.8.0] - 2026-12-05
 ### Added
