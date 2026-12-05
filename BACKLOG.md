@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [x] **TASK-144: Enforce reviewer cap and preserve nocompress tags**
-  - **Goal:** Update `scripts/reviewer.py` to cap findings at `<=8` with compact output and add unit tests in `tests/test_reviewer.py`.
-  - **Files:** `scripts/reviewer.py`, `tests/test_reviewer.py`
-  - **Criteria:** `python3 -m unittest tests/test_reviewer.py`
-
 - [ ] **TASK-145: Preserve nocompress blocks in prune-prompt.py**
   - **Goal:** Update `scripts/prune-prompt.py` to preserve `<!-- nocompress -->` blocks intact during prompt pruning and verify with `tests/test_reviewer.py`.
   - **Files:** `scripts/prune-prompt.py`, `tests/test_reviewer.py`
