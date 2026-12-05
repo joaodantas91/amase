@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - fix(TASK-155): resolve opencode and agy dynamically in status.py
 - fix(TASK-156): remove hardcoded sk-amase-master-key defaults
 
+### Changed
+- chore(TASK-157): update example paths in run-task.sh and settle-task.sh
+
 ## [3.8.0] - 2026-12-05
 ### Added
 - feat(TASK-153): completed by agy/gemini-4-hydrogen-low
