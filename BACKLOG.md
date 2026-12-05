@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-02: Add CHANGELOG baseline and reviewer breaking rule**
-  - **Goal:** Create `CHANGELOG.md` with `[Unreleased]` v3.0.0 notes covering LiteLLM removal and new commands, and add a `BREAKING` change check to `personas/reviewer.md` while keeping the file under 3KB.
-  - **Files:** `CHANGELOG.md`, `personas/reviewer.md`
-  - **Criteria:** `python3 -c "from pathlib import Path; c=Path('CHANGELOG.md').read_text(); r=Path('personas/reviewer.md'); assert 'Unreleased' in c and '3.0.0' in c and 'BREAKING' in r.read_text() and r.stat().st_size < 3072"` exits 0
-
 - [ ] **TASK-03: Record changelog entries on task settlement**
   - **Goal:** Update `scripts/settle-task.sh` to invoke `scripts/release.py record-unreleased` whenever a task merges cleanly.
   - **Files:** `scripts/settle-task.sh`
