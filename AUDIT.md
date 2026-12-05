@@ -1,3 +1,1 @@
-- [INFO] `scripts/release.py:86-92`: `_run_git` invokes `subprocess.run(["git", *args], cwd=str(repo_dir), ...)` using list-form arguments without `shell=True`, preventing shell command injection (`Priority`: `P3`, `Confidence`: `HIGH`).
-- [INFO] `scripts/release.py:55-83`: `parse_semver`, `bump_semver`, and `read_version` enforce strict `^\d+\.\d+\.\d+$` validation and raise `ValueError` on malformed version strings or unsupported bump types (`Priority`: `P3`, `Confidence`: `HIGH`).
-- [INFO] `scripts/release.py:93-490`: Remainder of the file is truncated in the provided diff and could not be audited (`Priority`: `P3`, `Confidence`: `LOW`).
+- [INFO] `AUDIT.md:1-3`, `CHANGELOG.md:1-22`, `personas/reviewer.md:23-24`: Diff contains only Markdown documentation and persona rule updates with no executable code, secrets, injection surfaces, or duplicated logic (`Priority`: `P3`, `Confidence`: `HIGH`).
