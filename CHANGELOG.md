@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [3.7.1] - 2026-12-05
 ### Fixed
 - fix(TASK-151): extract worker header Goal and Files from BACKLOG.md
 - fix(TASK-152): remove default notify-send alerts in amase
