@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-16: Add confidence, priority, and evidence requirements to review personas**
-  - **Goal:** Update `personas/sentinel.md`, `personas/reviewer.md`, and `personas/scout.md` to require `Confidence` (`HIGH`/`MEDIUM`/`LOW`), `Priority` (`P0`-`P3`), and `file:line` evidence while keeping each file under 3KB.
-  - **Files:** `personas/sentinel.md`, `personas/reviewer.md`, `personas/scout.md`
-  - **Criteria:** `python3 -c "import pathlib; [assert_ok := (p.stat().st_size < 3072 and all(k in p.read_text() for k in ('HIGH', 'MEDIUM', 'LOW', 'P0', 'P3', 'file:line'))) or (_ for _ in ()).throw(AssertionError(p)) for p in map(pathlib.Path, ['personas/sentinel.md', 'personas/reviewer.md', 'personas/scout.md'])]" && .amase/test-gate.sh` exits with code 0.
-
 - [ ] **TASK-17: Add finding filter, dedupe, cap, and apply gating to sentinel**
   - **Goal:** Update `scripts/sentinel.py` to enforce deterministic `file:line` filtering, deduplication, a cap of 8 findings, report-only default, and `--apply` HIGH-confidence gating, with unit tests in `tests/test_sentinel.py`.
   - **Files:** `scripts/sentinel.py`, `tests/test_sentinel.py`
