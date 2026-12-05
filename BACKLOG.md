@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-127: Wire defer CLI command and update README**
-  - **Goal:** Route `amase defer` in `amase` (`--help` and subcommand) to `scripts/defer.py` and document `amase defer` concisely in `README.md` while keeping `README.md` at <= 220 lines.
-  - **Files:** `amase`, `README.md`
-  - **Criteria:** `bash -n amase && test "$(wc -l < README.md)" -le 220` exits 0.
-
 - [ ] **TASK-128: Add defer CLI wiring tests**
   - **Goal:** Update `tests/test_cli_wiring.py` to verify `amase defer` subcommand routing and `--help` output.
   - **Files:** `tests/test_cli_wiring.py`
