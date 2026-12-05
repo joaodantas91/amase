@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-18: Support Priority and Confidence scoring plus --apply backlog queueing in scout**
-  - **Goal:** Update `scripts/scout.py` to parse and score `Priority` (`P0`-`P3`) and `Confidence` (`HIGH`/`MEDIUM`/`LOW`) on findings, default to report-only output, and queue eligible findings into `BACKLOG.md` when `--apply` is passed, with unit tests in `tests/test_scout.py`.
-  - **Files:** `scripts/scout.py`, `tests/test_scout.py`
-  - **Criteria:** `python3 -m py_compile scripts/scout.py && python3 -m unittest tests/test_scout.py` exits with code 0.
-
 - [ ] **TASK-19: Build standalone reviewer module and unit suite**
   - **Goal:** Create `scripts/reviewer.py` using `personas/reviewer.md` to audit repository files and diffs for code smells and bugs, with unit tests in `tests/test_reviewer.py`.
   - **Files:** `scripts/reviewer.py`, `tests/test_reviewer.py`, `personas/reviewer.md`
