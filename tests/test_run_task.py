@@ -1,5 +1,6 @@
 """Unit tests for scripts/run-task.sh retry feedback and auto-split wiring."""
 
+import glob
 import json
 import os
 import shutil
@@ -99,6 +100,10 @@ class TestRunTaskRetryAndSplit(unittest.TestCase):
         temp_fail_dir = os.path.join(self.repo_dir, ".amase", "failures")
         self.assertTrue(os.path.isfile(os.path.join(temp_fail_dir, "TASK-98.log")))
         self.assertTrue(os.path.isfile(os.path.join(temp_fail_dir, "TASK-98.count")))
+        preserved = glob.glob(os.path.join(self.repo_dir, ".amase", "recovered-worktrees", "TASK-98-*"))
+        self.assertEqual(len(preserved), 1)
+        with open(os.path.join(preserved[0], ".amase-worker.log"), encoding="utf-8") as f:
+            self.assertIn("TypeError: boom in handler", f.read())
         repo_fail_dir = os.path.join(REPO_ROOT, ".amase", "failures")
         self.assertFalse(os.path.exists(os.path.join(repo_fail_dir, "TASK-98.log")))
         self.assertFalse(os.path.exists(os.path.join(repo_fail_dir, "TASK-98.count")))
@@ -138,6 +143,59 @@ class TestRunTaskRetryAndSplit(unittest.TestCase):
         self.assertIn("cancelled", res.stdout)
         self.assertNotIn("Auto-splitting", res.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.repo_dir, ".worktrees", "TASK-97")))
+
+    def test_existing_task_branch_is_preserved_before_new_worktree(self):
+        subprocess.run(["git", "checkout", "-b", "feature/TASK-96"], cwd=self.repo_dir, check=True, capture_output=True)
+        with open(os.path.join(self.repo_dir, "attempt.py"), "w", encoding="utf-8") as f:
+            f.write("attempt = 'keep'\n")
+        subprocess.run(["git", "add", "attempt.py"], cwd=self.repo_dir, check=True)
+        subprocess.run(["git", "commit", "-m", "preserve old attempt"], cwd=self.repo_dir, check=True, capture_output=True)
+        old_commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=self.repo_dir,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        subprocess.run(["git", "checkout", "main"], cwd=self.repo_dir, check=True, capture_output=True)
+
+        res = subprocess.run(
+            [RUN_TASK, "--repo", self.repo_dir, "--task", "TASK-96"],
+            env=self._env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        preserved_branches = subprocess.run(
+            ["git", "branch", "--list", "recovered/TASK-96/stale-*"],
+            cwd=self.repo_dir,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.splitlines()
+        self.assertEqual(len(preserved_branches), 1)
+        branch = preserved_branches[0].strip()
+        self.assertEqual(
+            subprocess.run(
+                ["git", "rev-parse", branch],
+                cwd=self.repo_dir,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip(),
+            old_commit,
+        )
+        self.assertEqual(
+            subprocess.run(
+                ["git", "-C", os.path.join(self.repo_dir, ".worktrees", "TASK-96"), "branch", "--show-current"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip(),
+            "feature/TASK-96",
+        )
 
     def test_repeated_failure_in_retrospectives_invokes_pm_split(self):
         retro_dir = os.path.join(self.home_dir, ".amase")

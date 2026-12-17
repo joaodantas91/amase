@@ -9,6 +9,7 @@ repos/
 node_modules/
 .amase/telemetry.jsonl
 .amase/failures/
+.amase/recovered-worktrees/
 .amase-*
 .amase_*
 
