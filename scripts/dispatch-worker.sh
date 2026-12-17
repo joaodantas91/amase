@@ -133,7 +133,7 @@ done
 
 TASK_NAME=$(basename "$WORKTREE")
 LOG_FILE="$WORKTREE/.amase-worker.log"
-RUNNER_SCRIPT="$WORKTREE/.amase-run.sh"
+RUNNER_SCRIPT="$(cd "$WORKTREE" && pwd)/.amase-run.sh"
 DONE_FILE="$WORKTREE/.amase-done"
 
 # Automatic Worktree & Process Cleanup Trap on Interrupt
