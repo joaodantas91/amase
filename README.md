@@ -143,13 +143,13 @@ Schema v3 is required. Existing v2 configs fail hard with backup/migration guida
     }
   },
   "persona_routing": {
-    "builder": ["opencode-go/deepseek-v4.1-flash#high"],
-    "pm": ["opencode-go/deepseek-v4.1-flash"],
-    "scout": ["opencode-go/deepseek-v4.1-flash"],
-    "sentinel": ["opencode-go/deepseek-v4.1-flash"],
-    "designer": ["opencode-go/deepseek-v4.1-flash"],
-    "reviewer": ["opencode-go/deepseek-v4.1-flash"],
-    "researcher": ["opencode-go/deepseek-v4.1-flash"]
+    "builder": ["opencode-go/deepseek-v4.1-flash#high", "opencode-go/glm-5.3-flash#high"],
+    "pm": ["opencode-go/deepseek-v4-pro#high", "opencode-go/deepseek-v4.1-flash#high"],
+    "scout": ["opencode-go/deepseek-v4.1-flash#low", "opencode-go/subq-savant-1.4-free#low"],
+    "sentinel": ["opencode-go/claude-haiku-5-5#high", "opencode-go/deepseek-v4.1-flash#high"],
+    "designer": ["opencode-go/gpt-6-luna#high", "opencode-go/deepseek-v4.1-flash#high"],
+    "reviewer": ["opencode-go/claude-haiku-5-5#high", "opencode-go/deepseek-v4.1-flash#high"],
+    "researcher": ["opencode-go/deepseek-v4.1-flash#low", "opencode-go/subq-savant-1.4-free#low"]
   },
   "ui": { "builder_visible_tab": true, "target_url": "" },
   "discovery": { "enabled": true, "max_slices": 2 }
@@ -163,7 +163,7 @@ Schema v3 is required. Existing v2 configs fail hard with backup/migration guida
 - `routing.allow_fallbacks`: append policy-allowed discovered models after explicit persona lists.
 - `models`: optional metadata overrides (runner, provider, tier, cost, capabilities, context, variants/efforts, local) per model ID.
 - Model IDs may include an effort variant: `provider/model#effort` (e.g. `opencode-go/deepseek-v4.1-flash#high`, `#low`, `#medium`, `#xhigh`, `#max`; exact options depend on the model). Effort variants are validated against discovered metadata.
-- `persona_routing`: explicit ordered candidate model IDs per persona role; explicit entries always run first.
+- `persona_routing`: explicit ordered candidate model IDs per persona role; explicit entries always run first. Mix roles by strength/cost: stronger coding model + high effort for builder, planning model for PM, low-effort/cheap or free models for scouting/research, cheap audit models for reviewer/sentinel.
 - Discovery adapters scan available runners/services: OpenCode (`opencode models`), agy (`agy models`), Ollama (`/api/tags`), plus configured metadata.
 
 ### How Pro/Free and Efforts Are Selected

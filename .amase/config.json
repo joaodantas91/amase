@@ -24,33 +24,132 @@
         "input": 0.15,
         "output": 0.6
       },
-      "capabilities": [
-        "coding",
-        "tools"
+      "variants": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    "opencode-go/deepseek-v4-pro": {
+      "runner": "opencode",
+      "provider": "opencode-go",
+      "tier": "paid",
+      "cost": {
+        "input": 0.66,
+        "output": 1.98
+      },
+      "variants": [
+        "high",
+        "max"
+      ]
+    },
+    "opencode-go/glm-5.3-flash": {
+      "runner": "opencode",
+      "provider": "opencode-go",
+      "tier": "paid",
+      "cost": {
+        "input": 0.15,
+        "output": 0.5
+      },
+      "variants": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    "opencode-go/qwen3.8-flash": {
+      "runner": "opencode",
+      "provider": "opencode-go",
+      "tier": "paid",
+      "cost": {
+        "input": 0.15,
+        "output": 0.47
+      },
+      "variants": [
+        "none",
+        "low",
+        "medium",
+        "xhigh"
+      ]
+    },
+    "opencode-go/claude-haiku-5-5": {
+      "runner": "opencode",
+      "provider": "opencode-go",
+      "tier": "paid",
+      "cost": {
+        "input": 0.1,
+        "output": 0.5
+      },
+      "variants": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "opencode-go/gpt-6-luna": {
+      "runner": "opencode",
+      "provider": "opencode-go",
+      "tier": "paid",
+      "cost": {
+        "input": 0.1,
+        "output": 0.5
+      },
+      "variants": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "opencode-go/subq-savant-1.4-free": {
+      "runner": "opencode",
+      "provider": "opencode-go",
+      "tier": "free",
+      "cost": {
+        "input": 0.0,
+        "output": 0.0
+      },
+      "variants": [
+        "low",
+        "high",
+        "max"
       ]
     }
   },
   "persona_routing": {
     "builder": [
-      "opencode-go/deepseek-v4.1-flash"
+      "opencode-go/deepseek-v4.1-flash#high",
+      "opencode-go/glm-5.3-flash#high",
+      "opencode-go/qwen3.8-flash#xhigh"
     ],
     "pm": [
-      "opencode-go/deepseek-v4.1-flash"
+      "opencode-go/deepseek-v4-pro#high",
+      "opencode-go/deepseek-v4.1-flash#high"
     ],
     "scout": [
-      "opencode-go/deepseek-v4.1-flash"
+      "opencode-go/deepseek-v4.1-flash#low",
+      "opencode-go/subq-savant-1.4-free#low"
     ],
     "sentinel": [
-      "opencode-go/deepseek-v4.1-flash"
+      "opencode-go/claude-haiku-5-5#high",
+      "opencode-go/deepseek-v4.1-flash#high"
     ],
     "designer": [
-      "opencode-go/deepseek-v4.1-flash"
+      "opencode-go/gpt-6-luna#high",
+      "opencode-go/deepseek-v4.1-flash#high"
     ],
     "reviewer": [
-      "opencode-go/deepseek-v4.1-flash"
+      "opencode-go/claude-haiku-5-5#high",
+      "opencode-go/deepseek-v4.1-flash#high"
     ],
     "researcher": [
-      "opencode-go/deepseek-v4.1-flash"
+      "opencode-go/deepseek-v4.1-flash#low",
+      "opencode-go/subq-savant-1.4-free#low"
     ]
   },
   "ui": {
