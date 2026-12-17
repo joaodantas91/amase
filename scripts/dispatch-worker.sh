@@ -18,6 +18,52 @@ if [[ -z "$WORKTREE" || -z "$TASK_PROMPT" ]]; then
 fi
 
 ORCHESTRATOR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Fail-fast worktree validation (TASK-ENG-9F6C59DA).
+# Root cause of the FLEET_EXHAUSTED incident: dispatch was invoked with a worktree
+# path nested inside another worktree (repo/.worktrees/TASK-01/.worktrees/TASK-01).
+# Every fleet model then "failed" against an invalid workspace and the incident was
+# misrecorded as FLEET_EXHAUSTED, burning the whole fleet and poisoning telemetry.
+# Refuse such dispatches before any model runs and record a distinct WORKTREE_INVALID
+# signature so FLEET_EXHAUSTED only ever means a genuine fleet failure.
+validate_worker_worktree() {
+  local wt="$1"
+  if [[ ! -d "$wt" ]]; then
+    echo "[-] Worker worktree does not exist: $wt (run-task.sh failed?)" >&2
+    return 1
+  fi
+  if [[ "$wt" == *"/.worktrees/"*"/.worktrees/"* ]]; then
+    echo "[-] Refusing nested dispatch: $wt lies inside another AMASE worktree." >&2
+    echo "[-] Run 'amase' from the repository root, not from inside a worktree." >&2
+    return 1
+  fi
+  if ! git -C "$wt" rev-parse --git-dir >/dev/null 2>&1; then
+    echo "[-] Worker worktree is not a git repository: $wt" >&2
+    return 1
+  fi
+  return 0
+}
+
+reject_invalid_dispatch() {
+  local reason="$1"
+  local task_name parent_repo
+  task_name="$(basename "$WORKTREE")"
+  parent_repo="$(cd "$(dirname "$(dirname "$WORKTREE")")" 2>/dev/null && pwd || true)"
+  if [[ -n "$parent_repo" && -d "$parent_repo" ]]; then
+    mkdir -p "$parent_repo/.amase/failures" 2>/dev/null || true
+    printf '%s\n' "WORKTREE_INVALID: $reason" > "$parent_repo/.amase/failures/$task_name.reason" 2>/dev/null || true
+  fi
+  python3 "$ORCHESTRATOR_DIR/scripts/engine_incident.py" --record \
+    --script "scripts/dispatch-worker.sh" --signature "WORKTREE_INVALID" \
+    --message "Refused dispatch: $reason" --project "$WORKTREE" 2>/dev/null || true
+}
+
+if ! WORKTREE_INVALID_REASON="$(validate_worker_worktree "$WORKTREE" 2>&1)"; then
+  printf '%s\n' "$WORKTREE_INVALID_REASON" >&2
+  reject_invalid_dispatch "$WORKTREE_INVALID_REASON"
+  exit 2
+fi
+
 OPENCODE_BIN="${OPENCODE_BIN:-$(command -v opencode || echo "$HOME/.bun/bin/opencode")}"
 AGY_BIN="${AGY_BIN:-$(command -v agy || echo "$HOME/.local/bin/agy")}"
 OPENCODE_TIMEOUT_SECONDS="${AMASE_OPENCODE_TIMEOUT_SECONDS:-600}"
@@ -212,6 +258,7 @@ if os.path.exists(p):
 " 2>/dev/null || true
 
 INITIAL_COMMIT_TIME=$(git -C "$WORKTREE" log -1 --format="%ct" 2>/dev/null || echo 0)
+INITIAL_COMMIT_HASH=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
 START_TIME=$(date +%s)
 
 # Generate single-tab runner script that loops through models in ONE terminal tab
@@ -231,6 +278,7 @@ OPENCODE_TIMEOUT_SECONDS="${AMASE_OPENCODE_TIMEOUT_SECONDS:-600}"
 STALL_REASON_FILE="$WORKTREE/.amase-model-stop-reason"
 
 cd "$WORKTREE"
+INIT_HEAD="$(git rev-parse HEAD 2>/dev/null || true)"
 tty > "$WORKTREE/.amase-tty" 2>/dev/null || true
 
 if [[ -f "$WORKTREE/.amase-tab-title" && -t 1 ]]; then
@@ -309,6 +357,7 @@ for MODEL in "${MODELS[@]}"; do
   printf '[model-attempt start] model=%s runner=%s limit_seconds=%s started_at=%s log=%s\n' \
     "$MODEL" "$RUNNER_KIND" "$RUNNER_TIMEOUT_SECONDS" "$(date -Is)" "$MODEL_LOG" | tee -a "$LOG_FILE" "$MODEL_LOG"
   ATTEMPT_STOP_REASON=""
+  AUTO_COMMIT_ERROR=""
   if [[ "$RUNNER_KIND" == "agy" ]]; then
     AGY_MODEL="${MODEL#agy/}"
     AGY_CMD="${AGY_BIN:-$HOME/.local/bin/agy}"
@@ -410,10 +459,12 @@ for MODEL in "${MODELS[@]}"; do
   printf '[model-attempt end] model=%s outcome=%s exit_status=%s elapsed_seconds=%s ended_at=%s\n' \
     "$MODEL" "$MODEL_OUTCOME" "$WORKER_EXIT_STATUS" "$MODEL_ELAPSED" "$(date -Is)" | tee -a "$LOG_FILE" "$MODEL_LOG"
 
-  # If git commit made, we are done
+  # If git commit made, we are done. Compare HEAD hashes first so commits made
+  # within the same second as the initial commit are still detected.
   LAST_COMMIT=$(git log -1 --format="%ct" 2>/dev/null || echo 0)
+  CURRENT_HEAD="$(git rev-parse HEAD 2>/dev/null || true)"
 
-  if [ "$LAST_COMMIT" -gt "$INIT_COMMIT" ]; then
+  if { [[ -n "$CURRENT_HEAD" && "$CURRENT_HEAD" != "$INIT_HEAD" ]]; } || [ "$LAST_COMMIT" -gt "$INIT_COMMIT" ]; then
     echo ""
     echo "=========================================================="
     echo " [✓] TASK COMPLETED BY $MODEL"
@@ -439,19 +490,23 @@ for MODEL in "${MODELS[@]}"; do
       echo "=========================================================="
       echo " [+] Worker changes passed test gate cleanly!"
       echo " [+] Auto-committing on behalf of $MODEL..."
-      git add -A -- . ':!.amase-*' ':!.amase_*' ':!.amase/telemetry.jsonl'
-      git commit -m "feat($(basename "$WORKTREE")): completed by $MODEL"
-      echo " [✓] Commit: $(git log -1 --oneline)"
-      echo " [✓] Files changed:"
-      git diff-tree --no-commit-id --name-status -r HEAD | sed 's/^/      /'
-      echo "=========================================================="
-      touch "$DONE_FILE"
-      echo "[+] Auto-closing worker tab in 3s..."
-      for i in 3 2 1; do
-        echo "  $i..."
-        sleep 1
-      done
-      exit 0
+      COMMIT_OUT=""
+      if COMMIT_OUT=$(git add -A -- . ':!.amase-*' ':!.amase_*' ':!.amase/telemetry.jsonl' 2>&1 && git commit -m "feat($(basename "$WORKTREE")): completed by $MODEL" 2>&1); then
+        echo " [✓] Commit: $(git log -1 --oneline)"
+        echo " [✓] Files changed:"
+        git diff-tree --no-commit-id --name-status -r HEAD | sed 's/^/      /'
+        echo "=========================================================="
+        touch "$DONE_FILE"
+        echo "[+] Auto-closing worker tab in 3s..."
+        for i in 3 2 1; do
+          echo "  $i..."
+          sleep 1
+        done
+        exit 0
+      else
+        AUTO_COMMIT_ERROR="Auto-commit failed after test gate passed (pre-commit guard or git error): ${COMMIT_OUT:-unknown git error}"
+        printf '%s\n' "$AUTO_COMMIT_ERROR" | tee -a "$LOG_FILE" "$MODEL_LOG"
+      fi
     fi
   fi
 
@@ -459,7 +514,9 @@ for MODEL in "${MODELS[@]}"; do
 
   # Only run the test gate for runner failures; timeout/watchdog stops are not test failures.
   PREV_FAIL_ERROR=""
-  if [[ "$MODEL_OUTCOME" == "timeout" ]]; then
+  if [[ -n "$AUTO_COMMIT_ERROR" ]]; then
+    PREV_FAIL_ERROR="$AUTO_COMMIT_ERROR. Full attempt log: $MODEL_LOG. Revert or unstage rejected files, then commit completed changes."
+  elif [[ "$MODEL_OUTCOME" == "timeout" ]]; then
     PREV_FAIL_ERROR="Model $MODEL timed out after ${MODEL_ELAPSED}s (limit=${RUNNER_TIMEOUT_SECONDS}s, exit=$WORKER_EXIT_STATUS). This is not a test-gate failure. Full attempt log: $MODEL_LOG. Continue from the existing worktree and commit completed changes."
   elif [[ "$MODEL_OUTCOME" == "output_stall" || "$MODEL_OUTCOME" == "provider_quota" || "$MODEL_OUTCOME" == "sqlite_busy" ]]; then
     PREV_FAIL_ERROR="Model $MODEL was stopped by watchdog reason=$MODEL_OUTCOME after ${MODEL_ELAPSED}s (exit=$WORKER_EXIT_STATUS). This is not a test-gate failure. Full attempt log: $MODEL_LOG. Continue from the existing worktree."
@@ -725,9 +782,10 @@ while [ $ELAPSED -lt $MAX_SECONDS ]; do
   ELAPSED=$((ELAPSED + 5))
   STALL_SECONDS=$((STALL_SECONDS + 5))
 
-  # 1. Check if git commit detected
+  # 1. Check if git commit detected (hash catches same-second commits)
   LAST_COMMIT_TIME=$(git -C "$WORKTREE" log -1 --format="%ct" 2>/dev/null || echo 0)
-  if [ "$LAST_COMMIT_TIME" -gt "$INITIAL_COMMIT_TIME" ]; then
+  CURRENT_COMMIT_HASH=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
+  if { [[ -n "$CURRENT_COMMIT_HASH" && "$CURRENT_COMMIT_HASH" != "$INITIAL_COMMIT_HASH" ]]; } || [ "$LAST_COMMIT_TIME" -gt "$INITIAL_COMMIT_TIME" ]; then
     CURRENT_TIME=$(date +%s)
     echo "[+] Detected fresh commit in worktree ($((CURRENT_TIME - LAST_COMMIT_TIME))s ago). Worker task completed!"
     # Wait up to 5s for runner to cleanly exit and close the tab

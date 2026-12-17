@@ -146,6 +146,10 @@ class TestRunnerPipelineCapture(unittest.TestCase):
         agy_bin: Path | None = None,
         with_stream_filter: bool = False,
         extra_env: dict[str, str] | None = None,
+        init_git: bool = False,
+        init_commit: str = "0",
+        test_gate_exit: int | None = None,
+        reject_commits: bool = False,
     ) -> tuple[subprocess.CompletedProcess[str], Path]:
         from tests.test_dispatch_failover import _extract_runner_script
 
@@ -156,6 +160,30 @@ class TestRunnerPipelineCapture(unittest.TestCase):
         worktree = tmp / "worktree"
         worktree.mkdir()
         (worktree / ".amase-task-prompt.txt").write_text("do the task\n", encoding="utf-8")
+        init_env = dict(os.environ)
+        init_env["GIT_AUTHOR_DATE"] = "2024-01-01T00:00:00Z"
+        init_env["GIT_COMMITTER_DATE"] = "2024-01-01T00:00:00Z"
+        if init_git:
+            for cmd in (
+                ["git", "init"],
+                ["git", "config", "user.email", "test@example.com"],
+                ["git", "config", "user.name", "Test"],
+            ):
+                subprocess.run(cmd, cwd=worktree, check=True, capture_output=True, env=init_env)
+            (worktree / "README.md").write_text("init\n", encoding="utf-8")
+            subprocess.run(["git", "add", "README.md"], cwd=worktree, check=True, capture_output=True, env=init_env)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=worktree, check=True, capture_output=True, env=init_env)
+        if test_gate_exit is not None:
+            gate_dir = worktree / ".amase"
+            gate_dir.mkdir(exist_ok=True)
+            gate = gate_dir / "test-gate.sh"
+            gate.write_text(f"#!/usr/bin/env bash\nexit {int(test_gate_exit)}\n", encoding="utf-8")
+            gate.chmod(gate.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        if reject_commits:
+            hook = worktree / ".git" / "hooks" / "pre-commit"
+            hook.parent.mkdir(parents=True, exist_ok=True)
+            hook.write_text("#!/usr/bin/env bash\necho 'blocked by test hook' >&2\nexit 1\n", encoding="utf-8")
+            hook.chmod(hook.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         orchestrator = tmp / "orchestrator"
         (orchestrator / "scripts").mkdir(parents=True)
         if with_stream_filter:
@@ -194,7 +222,7 @@ class TestRunnerPipelineCapture(unittest.TestCase):
                 str(fake_worker),
                 str(log_file),
                 str(done_file),
-                "0",
+                init_commit,
                 str(orchestrator),
                 model,
             ],
@@ -250,6 +278,36 @@ class TestRunnerPipelineCapture(unittest.TestCase):
                 marker.exists(),
                 "Watchdog only killed tee; the real worker process survived",
             )
+
+    def test_same_second_commit_is_detected(self):
+        """A commit made in the same epoch second as HEAD must still count as completion."""
+        result, tmp = self._run_runner(
+            "echo done > work.txt\n"
+            "git add work.txt\n"
+            "GIT_AUTHOR_DATE='2024-01-01T00:00:00Z' GIT_COMMITTER_DATE='2024-01-01T00:00:00Z' "
+            "git commit -m 'feat: same second commit' >/dev/null\n",
+            init_git=True,
+            init_commit="1704067200",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("TASK COMPLETED", result.stdout)
+        done_file = tmp / "worktree" / ".amase-done"
+        self.assertTrue(done_file.exists())
+
+    def test_failed_auto_commit_does_not_report_completion(self):
+        """A rejected auto-commit must fail over, not touch DONE_FILE and hide FLEET_EXHAUSTED."""
+        result, tmp = self._run_runner(
+            "echo done > work.txt\n",
+            init_git=True,
+            init_commit="1704067200",
+            test_gate_exit=0,
+            reject_commits=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("TASK COMPLETED", result.stdout)
+        self.assertIn("Auto-commit failed", result.stdout)
+        self.assertFalse((tmp / "worktree" / ".amase-done").exists())
+        self.assertTrue((tmp / "worktree" / ".amase-failed").exists())
 
 
 if __name__ == "__main__":
