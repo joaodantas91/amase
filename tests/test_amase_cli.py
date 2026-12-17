@@ -1,4 +1,6 @@
+import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -99,6 +101,67 @@ class TestAmaseCliResearchSubcommand(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, f"amase {flag} exited with {res.returncode}")
             self.assertIn(f"AMASE v{expected_version}", res.stdout.strip())
+
+    def test_autonomous_loop_does_not_auto_append_scout_findings_to_backlog(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_dir = os.path.join(tmpdir, "repo")
+            os.makedirs(os.path.join(repo_dir, ".amase"), exist_ok=True)
+            subprocess.run(["git", "init", repo_dir], capture_output=True, check=True)
+            subprocess.run(["git", "-C", repo_dir, "config", "user.name", "Test"], capture_output=True, check=True)
+            subprocess.run(["git", "-C", repo_dir, "config", "user.email", "test@example.com"], capture_output=True, check=True)
+
+            with open(os.path.join(repo_dir, ".amase", "config.json"), "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "schema_version": 3,
+                        "mode": "autonomous",
+                        "discovery": {"enabled": True, "max_slices": 2},
+                        "concurrency": "sequential",
+                    },
+                    f,
+                )
+            with open(os.path.join(repo_dir, ".amase", "scope.md"), "w", encoding="utf-8") as f:
+                f.write("Allowed: scripts/\n")
+            with open(os.path.join(repo_dir, ".amase", "test-gate.sh"), "w", encoding="utf-8") as f:
+                f.write("#!/usr/bin/env bash\nexit 0\n")
+            backlog_path = os.path.join(repo_dir, "BACKLOG.md")
+            original_backlog = "# Backlog\n\n- [x] **TASK-01: Completed task**\n"
+            with open(backlog_path, "w", encoding="utf-8") as f:
+                f.write(original_backlog)
+            with open(os.path.join(repo_dir, "VERSION"), "w", encoding="utf-8") as f:
+                f.write("0.1.0\n")
+            with open(os.path.join(repo_dir, "CHANGELOG.md"), "w", encoding="utf-8") as f:
+                f.write("# Changelog\n")
+
+            subprocess.run(["git", "-C", repo_dir, "add", "."], capture_output=True, check=True)
+            subprocess.run(["git", "-C", repo_dir, "commit", "-m", "init"], capture_output=True, check=True)
+
+            runner_dir = os.path.join(tmpdir, "runner")
+            os.makedirs(os.path.join(runner_dir, "scripts"), exist_ok=True)
+            runner_amase = os.path.join(runner_dir, "amase")
+            shutil.copy2(AMASE_BIN, runner_amase)
+            os.chmod(runner_amase, 0o755)
+            marker_path = os.path.join(tmpdir, "scout-invoked")
+            fake_scout = os.path.join(runner_dir, "scripts", "scout.py")
+            with open(fake_scout, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env python3\n"
+                    "import pathlib\n"
+                    f"pathlib.Path({marker_path!r}).write_text('invoked')\n"
+                    "print('- [ ] **TASK-99: Speculative auto-added task**')\n"
+                )
+            os.chmod(fake_scout, 0o755)
+
+            res = subprocess.run(
+                [runner_amase, "--no-release", "--no-inhibit", repo_dir],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertFalse(os.path.exists(marker_path), "Scout must not run automatically")
+            with open(backlog_path, "r", encoding="utf-8") as f:
+                self.assertEqual(f.read(), original_backlog)
 
 
 if __name__ == "__main__":

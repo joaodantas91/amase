@@ -744,26 +744,10 @@ while true; do
     fi
   fi
 
-# 2. Autonomous Backlog Lookahead (Top up if fewer than 3 tasks remain)
-  # Check config.json for mode and discovery settings
+# 2. Resolve config path (Scout findings are never auto-appended; use `amase scout --apply` explicitly)
   CONFIG_FILE="$TARGET_DIR/.amase/config.json"
   if [[ ! -f "$CONFIG_FILE" ]]; then
     CONFIG_FILE="$SCRIPT_DIR/.amase/config.json"
-  fi
-  MODE=$(jq -r '.mode // "manual"' "$CONFIG_FILE" 2>/dev/null || echo "manual")
-  DISCOVERY_ENABLED=$(jq -r '.discovery.enabled // false' "$CONFIG_FILE" 2>/dev/null || echo "false")
-
-  PENDING_COUNT=$(grep -cE "^- \[ \]" "$BACKLOG_FILE" 2>/dev/null || true)
-  PENDING_COUNT=${PENDING_COUNT:-0}
-  if [ "$PENDING_COUNT" -lt 3 ]; then
-    if [[ "$MODE" == "manual" || "$DISCOVERY_ENABLED" == "false" ]]; then
-      echo "[!] Backlog running low ($PENDING_COUNT pending). Scout disabled (mode=manual or discovery.enabled=false)."
-    else
-      echo "[!] Backlog running low ($PENDING_COUNT pending). Triggering Scout expansion..."
-      "$SCRIPT_DIR/scripts/scout.py" --backlog "$BACKLOG_FILE" | python3 "$SCRIPT_DIR/scripts/scout.py" --sanitize --backlog "$BACKLOG_FILE" >> "$BACKLOG_FILE" || true
-    fi
-    PENDING_COUNT=$(grep -cE "^- \[ \]" "$BACKLOG_FILE" 2>/dev/null || true)
-    PENDING_COUNT=${PENDING_COUNT:-0}
   fi
 
   # 3. Check Concurrency Mode (sequential vs parallel)
