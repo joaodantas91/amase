@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(TASK-176): completed by opencode-go/deepseek-v4.1-flash#high
 - feat(TASK-177): route designer persona through policy-routed query_fleet
 - feat(TASK-179): derive TASK-ENG ids from incident grouping key
+- feat(TASK-181): install worker pre-commit hook blocking forbidden files and type bypasses
 
 ### Changed
 - chore(TASK-178): mark task complete
