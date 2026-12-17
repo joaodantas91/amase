@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-177: Route Designer Persona Through Policy-R-routed query_fleet**
-  - **Goal:** Replace `scripts/designer.py`'s hardcoded LiteLLM localhost urllib call and `designer-fleet` default with `fleet.query_fleet(role="designer")` mirroring sentinel/scout so designer honours `.amase/config.json` `persona_routing` and the `DESIGNER_MODEL` hint instead of bypassing the model registry (`Priority`: `P2`, `Confidence`: `HIGH`, `Evidence`: `scripts/designer.py:14`)
-  - **Files:** scripts/designer.py, tests/test_designer.py
-  - **Criteria:** `python3 -m py_compile scripts/designer.py && python3 -m unittest tests.test_designer && ! grep -q "localhost:4000" scripts/designer.py` exits 0
-
 - [ ] **TASK-178: Stop Generic Error Events From Poisoning the Quota Cache in dispatch-worker.sh**
   - **Goal:** Narrow the post-run quota-recording grep in the generated worker runner so only real quota/rate-limit text triggers `quota_manager.py --record`, instead of the generic `"event":"error"` alternative that currently marks a provider exhausted for the 15-minute TTL after any ordinary worker error and feeds the `FLEET_EXHAUSTED` cascade (`Priority`: `P1`, `Confidence`: `HIGH`, `Evidence`: `scripts/dispatch-worker.sh:371`)
   - **Files:** scripts/dispatch-worker.sh, tests/test_stream_filter.py
