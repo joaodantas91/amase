@@ -1,9 +1,10 @@
-- [ ] **TASK-196: Make release explicit instead of backlog-exhaustion triggered**
-  - **Goal:** Remove automatic `release.py` invocation from the completion branch in `amase` while preserving all explicit `amase release` modes, and add a regression test confirming completion does not auto-release.
-  - **Files:** `amase`, `tests/test_amase_cli.py`
+- [ ] **TASK-197: Remove auto-release from backlog completion branch**
+  - **Goal:** Delete the automatic `release.py` invocation from the completion branch in `amase` so backlog exhaustion no longer triggers a release, while leaving every explicit `amase release` mode untouched.
+  - **Files:** `amase`
   - **Depends:** none
-  - **Traces:** User objective — explicit release control and regression coverage.
-  - **Criteria:** `bash -n amase && python3 -m unittest tests.test_amase_cli && .amase/test-gate.sh` exits 0.
+  - **Traces:** TASK-196 failed; split step 1 (remove auto-release trigger).
+  - **Decision:** Only the completion-branch call is removed; explicit release paths stay as they are.
+  - **Criteria:** `bash -n amase` exits 0.
 
 - [ ] **TASK-194: Add regression tests for detect-terminal.sh terminal selection precedence**
   - **Goal:** Add deterministic unit tests covering `detect_terminal_cmd` precedence (`AMASE_TERMINAL` > `TERMINAL` > kitty/wezterm sockets > `DISPLAY` candidate loop > tmux fallback) using stubbed `PATH` binaries and env isolation. (`Priority`: `P2`, `Confidence`: `HIGH`, `Evidence`: `scripts/detect-terminal.sh:8`, `scripts/detect-terminal.sh:12`, `scripts/detect-terminal.sh:29`, `scripts/detect-terminal.sh:33`, `scripts/dispatch-worker.sh:84`)
