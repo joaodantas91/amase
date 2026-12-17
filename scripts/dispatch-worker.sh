@@ -29,16 +29,15 @@ ORCHESTRATOR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 validate_worker_worktree() {
   local wt="$1"
   if [[ ! -d "$wt" ]]; then
-    echo "[-] Worker worktree does not exist: $wt (run-task.sh failed?)" >&2
+    echo "Worktree directory does not exist: $wt (run-task.sh failed before dispatch?)" >&2
     return 1
   fi
   if [[ "$wt" == *"/.worktrees/"*"/.worktrees/"* ]]; then
-    echo "[-] Refusing nested dispatch: $wt lies inside another AMASE worktree." >&2
-    echo "[-] Run 'amase' from the repository root, not from inside a worktree." >&2
+    echo "Refusing nested dispatch: $wt lies inside another AMASE worktree. Run 'amase' from the repository root, not from inside a worktree." >&2
     return 1
   fi
-  if ! git -C "$wt" rev-parse --git-dir >/dev/null 2>&1; then
-    echo "[-] Worker worktree is not a git repository: $wt" >&2
+  if ! git -C "$wt" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    echo "Worktree is not a git repository (not a valid git work tree): $wt (dispatching here would silently fail every fleet model)" >&2
     return 1
   fi
   return 0
@@ -51,15 +50,15 @@ reject_invalid_dispatch() {
   parent_repo="$(cd "$(dirname "$(dirname "$WORKTREE")")" 2>/dev/null && pwd || true)"
   if [[ -n "$parent_repo" && -d "$parent_repo" ]]; then
     mkdir -p "$parent_repo/.amase/failures" 2>/dev/null || true
-    printf '%s\n' "WORKTREE_INVALID: $reason" > "$parent_repo/.amase/failures/$task_name.reason" 2>/dev/null || true
+    printf '%s\n' "WORKTREE_INVALID: ${reason%%$'\n'*}" > "$parent_repo/.amase/failures/$task_name.reason" 2>/dev/null || true
   fi
   python3 "$ORCHESTRATOR_DIR/scripts/engine_incident.py" --record \
     --script "scripts/dispatch-worker.sh" --signature "WORKTREE_INVALID" \
-    --message "Refused dispatch: $reason" --project "$WORKTREE" 2>/dev/null || true
+    --message "Refused dispatch: ${reason%%$'\n'*}" --project "$WORKTREE" 2>/dev/null || true
 }
 
 if ! WORKTREE_INVALID_REASON="$(validate_worker_worktree "$WORKTREE" 2>&1)"; then
-  printf '%s\n' "$WORKTREE_INVALID_REASON" >&2
+  printf '[-] %s\n' "$WORKTREE_INVALID_REASON" >&2
   reject_invalid_dispatch "$WORKTREE_INVALID_REASON"
   exit 2
 fi
@@ -307,6 +306,23 @@ QUOTA_PATTERN='Free usage limit reached|rate_limit_exceeded|insufficient_quota|e
 
 for MODEL in "${MODELS[@]}"; do
 
+  # Re-anchor onto the current worktree inode each attempt. Settlement or
+  # recovery may remove and recreate the worktree mid-fleet, which orphans
+  # our cwd: every remaining attempt would then die instantly (uv_cwd
+  # ENOENT) and the fleet would burn into a false FLEET_EXHAUSTED.
+  if [[ ! -d "$WORKTREE" ]]; then
+    echo "[!] Worktree no longer exists: $WORKTREE. Stopping fleet without failure marking."
+    exit 0
+  fi
+  cd "$WORKTREE" || { echo "[!] Cannot re-enter worktree '$WORKTREE'. Stopping fleet without failure marking."; exit 0; }
+
+  # Settlement/recreation may have wiped the task prompt file; restore it so
+  # the next attempt is not dispatched with an empty prompt (observed live).
+  PROMPT_BACKUP="$ORCHESTRATOR_DIR/.amase/task-prompts/$(basename "$WORKTREE").txt"
+  if [[ ! -f "$WORKTREE/.amase-task-prompt.txt" && -f "$PROMPT_BACKUP" ]]; then
+    cp "$PROMPT_BACKUP" "$WORKTREE/.amase-task-prompt.txt" 2>/dev/null || true
+  fi
+
   # Check cross-worker persistent quota cooldown cache
   if [[ -f "$ORCHESTRATOR_DIR/scripts/quota_manager.py" ]]; then
     if ! python3 "$ORCHESTRATOR_DIR/scripts/quota_manager.py" --check "$MODEL" 2>/dev/null; then
@@ -468,18 +484,28 @@ for MODEL in "${MODELS[@]}"; do
   printf '[model-attempt end] model=%s outcome=%s exit_status=%s elapsed_seconds=%s ended_at=%s\n' \
     "$MODEL" "$MODEL_OUTCOME" "$WORKER_EXIT_STATUS" "$MODEL_ELAPSED" "$(date -Is)" | tee -a "$LOG_FILE" "$MODEL_LOG"
 
+  # Worktree removed (settled or recovered) while this model was running:
+  # continuing would burn the rest of the fleet on a dead worktree and end in
+  # a false FLEET_EXHAUSTED for an already-settled task. Stop quietly instead.
+  if [[ ! -d "$WORKTREE" ]]; then
+    echo "[!] Worktree removed during attempt: $WORKTREE. Stopping fleet without failure marking."
+    exit 0
+  fi
+
   # If git commit made, we are done. Compare HEAD hashes first so commits made
-  # within the same second as the initial commit are still detected.
-  LAST_COMMIT=$(git log -1 --format="%ct" 2>/dev/null || echo 0)
-  CURRENT_HEAD="$(git rev-parse HEAD 2>/dev/null || true)"
+  # within the same second as the initial commit are still detected. Use
+  # cwd-independent git -C so a stale (deleted/recreated worktree) cwd cannot
+  # hide a commit that was already settled.
+  LAST_COMMIT=$(git -C "$WORKTREE" log -1 --format="%ct" 2>/dev/null || echo 0)
+  CURRENT_HEAD="$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)"
 
   if { [[ -n "$CURRENT_HEAD" && "$CURRENT_HEAD" != "$INIT_HEAD" ]]; } || [ "$LAST_COMMIT" -gt "$INIT_COMMIT" ]; then
     echo ""
     echo "=========================================================="
     echo " [✓] TASK COMPLETED BY $MODEL"
-    echo " [✓] Commit: $(git log -1 --oneline)"
+    echo " [✓] Commit: $(git -C "$WORKTREE" log -1 --oneline)"
     echo " [✓] Files changed:"
-    git diff-tree --no-commit-id --name-status -r HEAD | sed 's/^/      /'
+    git -C "$WORKTREE" diff-tree --no-commit-id --name-status -r HEAD | sed 's/^/      /'
     echo "=========================================================="
     touch "$DONE_FILE"
     echo "[+] Auto-closing worker tab in 3s..."
@@ -491,7 +517,7 @@ for MODEL in "${MODELS[@]}"; do
   fi
 
   # If worker made uncommitted changes in worktree that pass test-gate cleanly, verify they are REAL functional code changes
-  REAL_CHANGES=$(git status --porcelain 2>/dev/null | grep -vE '^\?\?\s+\.amase|^\s*M\s+\.amase|\.amase_|telemetry\.jsonl' || true)
+  REAL_CHANGES=$(git -C "$WORKTREE" status --porcelain 2>/dev/null | grep -vE '^\?\?\s+\.amase|^\s*M\s+\.amase|\.amase_|telemetry\.jsonl' || true)
   if [[ -n "$REAL_CHANGES" ]]; then
     GATE_SCRIPT="$WORKTREE/.amase/test-gate.sh"
     if [[ -x "$GATE_SCRIPT" ]] && "$GATE_SCRIPT" >/dev/null 2>&1; then
@@ -499,6 +525,9 @@ for MODEL in "${MODELS[@]}"; do
       echo "=========================================================="
       echo " [+] Worker changes passed test gate cleanly!"
       echo " [+] Auto-committing on behalf of $MODEL..."
+      # Auto-commit needs a live cwd: re-anchor in case the worktree was
+      # recreated (new inode) during the attempt.
+      cd "$WORKTREE" 2>/dev/null || { echo "[!] Worktree removed before auto-commit: $WORKTREE. Stopping fleet without failure marking."; exit 0; }
       COMMIT_OUT=""
       if COMMIT_OUT=$(git add -A -- . ':!.amase-*' ':!.amase_*' ':!.amase/telemetry.jsonl' 2>&1 && git commit -m "feat($(basename "$WORKTREE")): completed by $MODEL" 2>&1); then
         echo " [✓] Commit: $(git log -1 --oneline)"
@@ -587,6 +616,12 @@ fi
 chmod +x "$RUNNER_SCRIPT"
 export AGY_BIN
 echo "$TASK_PROMPT. CRITICAL: Work strictly inside current directory ($WORKTREE). NEVER edit or git commit in the parent repo ($ORCHESTRATOR_DIR). When finished, commit changes with git." > "$WORKTREE/.amase-task-prompt.txt"
+# Keep a backup outside the worktree: settlement may remove and recreate the
+# worktree mid-fleet, and the runner must be able to restore the prompt so
+# later attempts are not dispatched with an empty task context.
+PROMPT_BACKUP_DIR="$ORCHESTRATOR_DIR/.amase/task-prompts"
+mkdir -p "$PROMPT_BACKUP_DIR" 2>/dev/null || true
+cp "$WORKTREE/.amase-task-prompt.txt" "$PROMPT_BACKUP_DIR/$TASK_NAME.txt" 2>/dev/null || true
 
 HEADER_FILE="$WORKTREE/.amase-task-header.txt"
 TAB_TITLE_FILE="$WORKTREE/.amase-tab-title"
@@ -790,6 +825,14 @@ while [ $ELAPSED -lt $MAX_SECONDS ]; do
   sleep 5
   ELAPSED=$((ELAPSED + 5))
   STALL_SECONDS=$((STALL_SECONDS + 5))
+
+  # 0. Settlement or recovery may remove the worktree while the worker runs.
+  # Nothing is watchable then; exit gracefully instead of persisting a false
+  # SOCKET_STALL/FLEET_EXHAUSTED failure for an already-settled task.
+  if [[ ! -d "$WORKTREE" ]]; then
+    echo "[+] Worktree removed (task likely settled or recovered): $WORKTREE. Stopping watchdog."
+    exit 0
+  fi
 
   # 1. Check if git commit detected (hash catches same-second commits)
   LAST_COMMIT_TIME=$(git -C "$WORKTREE" log -1 --format="%ct" 2>/dev/null || echo 0)
