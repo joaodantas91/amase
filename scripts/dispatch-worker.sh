@@ -489,7 +489,9 @@ for MODEL in "${MODELS[@]}"; do
     fi
   fi
 
-  if grep -qiE "$QUOTA_PATTERN" "$LOG_FILE" 2>/dev/null; then
+  # Scope quota recording to bytes appended during THIS model's attempt:
+  # a stale quota line from an earlier model must not poison this model's cooldown.
+  if [[ -f "$LOG_FILE" ]] && [[ "$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)" -gt "$INIT_LOG_OFFSET" ]] && tail -c +$((INIT_LOG_OFFSET + 1)) "$LOG_FILE" 2>/dev/null | grep -qiE "$QUOTA_PATTERN"; then
     if [[ -f "$ORCHESTRATOR_DIR/scripts/quota_manager.py" ]]; then
       python3 "$ORCHESTRATOR_DIR/scripts/quota_manager.py" --record "$MODEL" --reason "rate_limit_exceeded" 2>/dev/null || true
     fi
