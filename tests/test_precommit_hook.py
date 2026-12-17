@@ -10,6 +10,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DISPATCH_SCRIPT = REPO_ROOT / "scripts" / "dispatch-worker.sh"
+TEST_WIRING_SCRIPT = REPO_ROOT / "scripts" / "test-wiring.sh"
 START_MARKER = "# AMASE_PRECOMMIT_HOOK_START"
 END_MARKER = "# AMASE_PRECOMMIT_HOOK_END"
 
@@ -27,6 +28,23 @@ def _extract_hook_installer() -> str:
         if capturing:
             block.append(line)
     assert block, "Could not locate pre-commit hook installer in dispatch-worker.sh"
+    return "\n".join(block) + "\n"
+
+
+def _extract_test_wiring_hook() -> str:
+    lines = TEST_WIRING_SCRIPT.read_text(encoding="utf-8").splitlines()
+    start = None
+    for idx, line in enumerate(lines):
+        if line.strip().startswith('cat > "$MAIN_HOOK"') and "<<'HOOK'" in line:
+            start = idx + 1
+            break
+    assert start is not None, "Could not locate pre-commit hook heredoc in test-wiring.sh"
+    block: list[str] = []
+    for line in lines[start:]:
+        if line.strip() == "HOOK":
+            break
+        block.append(line)
+    assert block, "Pre-commit hook heredoc in test-wiring.sh is empty"
     return "\n".join(block) + "\n"
 
 
@@ -162,6 +180,49 @@ class TestWorkerPrecommitHook(unittest.TestCase):
             self.assertIn("BLOCKED", result.stderr)
             self.assertIn(relpath, result.stderr)
             subprocess.run(["git", "reset", "--hard", "-q", "HEAD"], cwd=self.repo, check=True, capture_output=True)
+
+
+class TestTestWiringPrecommitHook(TestWorkerPrecommitHook):
+    def _install_hook(self) -> Path:
+        hook = self.repo / ".git" / "hooks" / "pre-commit"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text(_extract_test_wiring_hook(), encoding="utf-8")
+        hook.chmod(hook.stat().st_mode | stat.S_IXUSR)
+        return hook
+
+    def test_hook_runs_after_injection_without_premature_exit(self) -> None:
+        lines = TEST_WIRING_SCRIPT.read_text(encoding="utf-8").splitlines()
+        terminator = next(
+            idx
+            for idx, line in enumerate(lines)
+            if line.strip() == "HOOK"
+            and any(
+                prev.strip().startswith('cat > "$MAIN_HOOK"') and "<<'HOOK'" in prev
+                for prev in lines[max(0, idx - 60):idx]
+            )
+        )
+        tail = lines[terminator + 1:]
+        chmod_idx = next(
+            (idx for idx, line in enumerate(tail) if 'chmod +x "$MAIN_HOOK"' in line),
+            None,
+        )
+        self.assertIsNotNone(chmod_idx, "test-wiring.sh must chmod the injected hook")
+        assert chmod_idx is not None
+        for line in tail[:chmod_idx]:
+            self.assertNotEqual(line.strip(), "exit 0", "test-wiring.sh must not exit before chmod")
+        self.assertIn("Test-wiring simulation complete.", "\n".join(tail[chmod_idx:]))
+
+    def test_allows_removal_of_type_bypass_line(self) -> None:
+        self._stage("src/old.ts", "const value = readValue() as any;\n")
+        subprocess.run(
+            ["git", "commit", "--no-verify", "-m", "baseline bypass"],
+            cwd=self.repo,
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(["git", "rm", "-q", "src/old.ts"], cwd=self.repo, check=True, capture_output=True)
+        result = self._commit()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
