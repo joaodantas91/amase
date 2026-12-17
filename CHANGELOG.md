@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - chore(TASK-178): mark task complete
 - test(TASK-185): cover extract_tokens DB matching, fallback heuristics, telemetry backfill
 - test(TASK-187): add parallel dispatcher parsing, batching, and dry-run tests
+- test(TASK-ENG-9F6C59DA): verify dispatch worktree validation fails fast
 
 ### Fixed
 - fix(TASK-180): fail loudly on dispatcher syntax errors with plain bash -n
