@@ -115,8 +115,11 @@ if [ -d "$WORKTREE_PATH" ]; then
       echo $((PREV_CNT + 1)) > "$FAILURE_COUNT_FILE"
     fi
   fi
-  echo "[!] Worktree $WORKTREE_PATH already exists. Pruning..."
-  git -C "$TARGET_REPO" worktree remove --force "$WORKTREE_PATH" 2>/dev/null || rm -rf "$WORKTREE_PATH"
+  echo "[!] Worktree $WORKTREE_PATH already exists. Archiving before retry..."
+  "$ORCHESTRATOR_DIR/scripts/abort-task.sh" --repo "$TARGET_REPO" --task "$TASK_ID" || {
+    echo "[-] Could not preserve stale worktree $WORKTREE_PATH; refusing to discard it." >&2
+    exit 1
+  }
 fi
 
 # 2a. Resolve failure count and previous failure output; auto-split on repeated failure
@@ -248,7 +251,15 @@ if [[ -f "$CANCEL_FILE" ]]; then
   exit 0
 fi
 echo "[+] Creating Git worktree on branch $BRANCH_NAME..."
-git -C "$TARGET_REPO" branch -D "$BRANCH_NAME" 2>/dev/null || true
+if git -C "$TARGET_REPO" show-ref --verify --quiet "refs/heads/$BRANCH_NAME"; then
+  RECOVERY_BRANCH="recovered/$TASK_ID/stale-$(date +%Y%m%dT%H%M%S)-$$"
+  if ! git -C "$TARGET_REPO" branch -m "$BRANCH_NAME" "$RECOVERY_BRANCH"; then
+    flock -u 9
+    echo "[-] Existing branch $BRANCH_NAME could not be preserved; refusing to replace it." >&2
+    exit 1
+  fi
+  echo "[+] Preserved existing branch as $RECOVERY_BRANCH"
+fi
 mkdir -p "$(dirname "$WORKTREE_PATH")"
 git -C "$TARGET_REPO" worktree add -b "$BRANCH_NAME" "$WORKTREE_PATH"
 flock -u 9

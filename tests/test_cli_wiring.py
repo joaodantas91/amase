@@ -1,3 +1,4 @@
+import glob
 import json
 import os
 import re
@@ -1191,6 +1192,7 @@ class TestCliAndRoutingWiring(unittest.TestCase):
                     "done\n"
                     "echo \"$TASK\" >> \"$REPO/run-task-calls\"\n"
                     "mkdir -p \"$REPO/.worktrees/$TASK\"\n"
+                    "printf 'preserve me\\n' > \"$REPO/.worktrees/$TASK/probe.txt\"\n"
                 )
             with open(os.path.join(scripts_dir, "dispatch-worker.sh"), "w", encoding="utf-8") as f:
                 f.write(
@@ -1243,6 +1245,10 @@ class TestCliAndRoutingWiring(unittest.TestCase):
                 self.assertEqual(f.read().splitlines(), ["TASK-01"])
             self.assertTrue(os.path.isfile(os.path.join(project_dir, ".amase", "failures", "TASK-01.cancelled")))
             self.assertFalse(os.path.exists(os.path.join(project_dir, ".worktrees", "TASK-01")))
+            archived = glob.glob(os.path.join(project_dir, ".amase", "recovered-worktrees", "TASK-01-*"))
+            self.assertEqual(len(archived), 1)
+            with open(os.path.join(archived[0], "probe.txt"), encoding="utf-8") as f:
+                self.assertEqual(f.read(), "preserve me\n")
 
     def test_amase_run_succeeds_when_notify_send_is_not_installed(self):
         with tempfile.TemporaryDirectory() as tmpdir:
