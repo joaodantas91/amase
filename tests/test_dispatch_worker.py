@@ -1,10 +1,13 @@
 """TASK-180: dispatcher syntax errors must fail loudly, not hide behind FLEET_EXHAUSTED."""
 
+import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -130,6 +133,123 @@ class TestQuotaRecordScope(unittest.TestCase):
             re.search(r'(?m)^\s*if grep -qiE "\$QUOTA_PATTERN" "\$LOG_FILE"', source),
             "post-run quota recording must be scoped to per-model log bytes",
         )
+
+
+
+class TestRunnerPipelineCapture(unittest.TestCase):
+    """TASK-184: runner PID/exit status must come from timeout/runner, not tee/filter."""
+
+    def _run_runner(
+        self,
+        fake_body: str,
+        model: str = "opencode/fake-model",
+        agy_bin: Path | None = None,
+        with_stream_filter: bool = False,
+        extra_env: dict[str, str] | None = None,
+    ) -> tuple[subprocess.CompletedProcess[str], Path]:
+        from tests.test_dispatch_failover import _extract_runner_script
+
+        runner_src = _extract_runner_script()
+        tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmpdir.cleanup)
+        tmp = Path(tmpdir.name)
+        worktree = tmp / "worktree"
+        worktree.mkdir()
+        (worktree / ".amase-task-prompt.txt").write_text("do the task\n", encoding="utf-8")
+        orchestrator = tmp / "orchestrator"
+        (orchestrator / "scripts").mkdir(parents=True)
+        if with_stream_filter:
+            (orchestrator / "scripts" / "stream_filter.py").write_text(
+                "import sys\n"
+                "target = sys.argv[1]\n"
+                "for line in sys.stdin:\n"
+                "    with open(target, 'a', encoding='utf-8') as fh:\n"
+                "        fh.write(line)\n",
+                encoding="utf-8",
+            )
+
+        log_file = worktree / ".amase-worker.log"
+        log_file.write_text("starting worker\n", encoding="utf-8")
+        done_file = worktree / ".amase-done"
+
+        fake_worker = tmp / "fake-worker"
+        fake_worker.write_text("#!/usr/bin/env bash\n" + fake_body, encoding="utf-8")
+        fake_worker.chmod(fake_worker.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+        runner = tmp / "runner.sh"
+        runner.write_text(runner_src, encoding="utf-8")
+        runner.chmod(runner.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+        env = dict(os.environ)
+        env["HOME"] = str(tmp)
+        if agy_bin is not None:
+            env["AGY_BIN"] = str(agy_bin)
+        if extra_env:
+            env.update(extra_env)
+        result = subprocess.run(
+            [
+                "bash",
+                str(runner),
+                str(worktree),
+                str(fake_worker),
+                str(log_file),
+                str(done_file),
+                "0",
+                str(orchestrator),
+                model,
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+        return result, tmp
+
+    def test_runner_exit_124_is_classified_as_timeout(self):
+        result, _ = self._run_runner("exit 124\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("outcome=timeout", result.stdout)
+        self.assertIn("exit_status=124", result.stdout)
+        self.assertNotIn("runner_exit_zero", result.stdout)
+
+    def test_runner_nonzero_exit_status_is_preserved(self):
+        result, _ = self._run_runner("exit 42\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("outcome=runner_exit_42", result.stdout)
+        self.assertIn("exit_status=42", result.stdout)
+
+    def test_agy_stream_filter_exit_124_is_classified_as_timeout(self):
+        with tempfile.TemporaryDirectory() as bindir:
+            agy = Path(bindir) / "fake-agy"
+            agy.write_text("#!/usr/bin/env bash\nexit 124\n", encoding="utf-8")
+            agy.chmod(agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            result, _ = self._run_runner(
+                "exit 0\n",
+                model="agy/fake-model",
+                agy_bin=agy,
+                with_stream_filter=True,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("outcome=timeout", result.stdout)
+        self.assertIn("exit_status=124", result.stdout)
+        self.assertNotIn("runner_exit_zero", result.stdout)
+
+    def test_watchdog_kills_real_worker_not_tee_pipeline(self):
+        with tempfile.TemporaryDirectory() as markerdir:
+            marker = Path(markerdir) / "worker-survived"
+            result, _ = self._run_runner(
+                "echo 'HTTP 429 rate_limit_exceeded: fresh quota error'\n"
+                "sleep 2\n"
+                f"touch {shlex.quote(str(marker))}\n",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Provider usage limit reached", result.stdout)
+            time.sleep(2.5)
+            self.assertFalse(
+                marker.exists(),
+                "Watchdog only killed tee; the real worker process survived",
+            )
 
 
 if __name__ == "__main__":

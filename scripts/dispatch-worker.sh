@@ -319,15 +319,15 @@ for MODEL in "${MODELS[@]}"; do
       AGY_RUN=(timeout --kill-after=5s "${RUNNER_TIMEOUT_SECONDS}s" "$AGY_CMD" "${AGY_ARGS[@]}")
     fi
     if [[ -f "$ORCHESTRATOR_DIR/scripts/stream_filter.py" ]]; then
-      "${AGY_RUN[@]}" 2>&1 | tee -a "$MODEL_LOG" | python3 -u "$ORCHESTRATOR_DIR/scripts/stream_filter.py" "$LOG_FILE" &
+      setsid "${AGY_RUN[@]}" > >(tee -a "$MODEL_LOG" | python3 -u "$ORCHESTRATOR_DIR/scripts/stream_filter.py" "$LOG_FILE") 2>&1 &
     else
-      "${AGY_RUN[@]}" 2>&1 | tee -a "$LOG_FILE" "$MODEL_LOG" &
+      setsid "${AGY_RUN[@]}" > >(tee -a "$LOG_FILE" "$MODEL_LOG") 2>&1 &
     fi
   elif [[ "$RUNNER_KIND" == "opencode" ]]; then
     if command -v stdbuf >/dev/null 2>&1; then
-      timeout --kill-after=5s "${RUNNER_TIMEOUT_SECONDS}s" stdbuf -oL -eL "$OPENCODE_BIN" run --log-level warn --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" "$MODEL_LOG" &
+      setsid timeout --kill-after=5s "${RUNNER_TIMEOUT_SECONDS}s" stdbuf -oL -eL "$OPENCODE_BIN" run --log-level warn --print-logs --model "$MODEL" --auto "$PROMPT" > >(tee -a "$LOG_FILE" "$MODEL_LOG") 2>&1 &
     else
-      timeout --kill-after=5s "${RUNNER_TIMEOUT_SECONDS}s" "$OPENCODE_BIN" run --log-level warn --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" "$MODEL_LOG" &
+      setsid timeout --kill-after=5s "${RUNNER_TIMEOUT_SECONDS}s" "$OPENCODE_BIN" run --log-level warn --print-logs --model "$MODEL" --auto "$PROMPT" > >(tee -a "$LOG_FILE" "$MODEL_LOG") 2>&1 &
     fi
   else
     echo "[-] Unsupported runner '$RUNNER_KIND' for model $MODEL; failing over..." | tee -a "$LOG_FILE"
@@ -357,7 +357,7 @@ for MODEL in "${MODELS[@]}"; do
       if [[ -f "$ORCHESTRATOR_DIR/scripts/quota_manager.py" ]]; then
         python3 "$ORCHESTRATOR_DIR/scripts/quota_manager.py" --record "$MODEL" --reason "rate_limit_exceeded" 2>/dev/null || true
       fi
-      kill -9 "$WORKER_PID" 2>/dev/null || true
+      kill -9 -- "-$WORKER_PID" 2>/dev/null || kill -9 "$WORKER_PID" 2>/dev/null || true
       break
     fi
 
@@ -378,7 +378,7 @@ for MODEL in "${MODELS[@]}"; do
       ATTEMPT_STOP_REASON="sqlite_busy"
       echo ""
       echo "[!] SQLite busy detected in provider log. Retrying with backoff..."
-      kill -9 "$WORKER_PID" 2>/dev/null || true
+      kill -9 -- "-$WORKER_PID" 2>/dev/null || kill -9 "$WORKER_PID" 2>/dev/null || true
       sleep 1
       break
     fi
