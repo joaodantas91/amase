@@ -6,8 +6,3 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 ---
 
 ## Active Queue
-
-- [ ] **TASK-169: Fallback to detached tmux session when no GUI terminal is available**
-  - **Goal:** Extend `dispatch-worker.sh` to detect the absence of any GUI terminal (no `TERMINAL_CMD`) and automatically start a detached `tmux` session for the worker, preserving the original non‑interactive behavior.
-  - **Files:** `scripts/dispatch-worker.sh`, `scripts/fallback-tmux.sh`
-  - **Criteria:** In a headless environment (e.g., `DISPLAY=` and `TMUX=` unset), running `builder_visible_tab=1 bash scripts/fallback-tmux.sh` creates a new tmux session named `worker_<pid>` and `.amase/test-gate.sh` exits 0.
