@@ -127,9 +127,9 @@ fi
 # 3. Discovery file (never overwrite existing)
 if [[ ! -f "$TARGET_DIR/.amase/discovery.md" ]]; then
   cat > "$TARGET_DIR/.amase/discovery.md" <<'DISCOVERY'
-# Discovery & Token Optimization Inbox
+# Discovery Inbox
 
-Staging area for discovered project improvements, features, and token-saving ideas.
+Staging area for discovered project improvements and features.
 
 ---
 
