@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - fix(TASK-SEC-189B): block staged deletion of Red Zone files in pre-commit guards
 - fix(TASK-SEC-189): harden pre-commit type-bypass guards against pipefail fail-open
 - fix(TASK-192): sync test-wiring pre-commit hook with hardened guards
+- fix(TASK-ENG-9F6C59DA): stop false FLEET_EXHAUSTED on settled worktrees
 
 ## [4.0.1] - 2026-12-17
 ### Fixed
