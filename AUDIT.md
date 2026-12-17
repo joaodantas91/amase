@@ -1,1 +1,1 @@
-- [INFO] `CHANGELOG.md:13`: Entry asserts TASK-176 is complete, but the diff contains no implementation. Priority P3. Confidence HIGH. Verify the TASK-176 work landed in a separate diff before relying on this entry. This is a traceability note, not a defect in the changelog line.
+- [INFO] `CHANGELOG.md:14` The entry describes a code change (designer persona routing) that is not in this diff. I did not audit that change. Audit the commit or branch that implements TASK-177 before relying on the entry.
