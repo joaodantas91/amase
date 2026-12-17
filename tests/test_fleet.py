@@ -377,6 +377,30 @@ class TestFleetBinaryResolution(unittest.TestCase):
                 capture_output=True, text=True, timeout=15,
             )
 
+    def test_get_models_returns_cached_without_discovery(self):
+        with patch.object(fleet, "_load_cache", return_value=["cached-model-1"]), \
+             patch("subprocess.run") as mock_run:
+            models = fleet.get_models()
+            self.assertEqual(models, ["cached-model-1"])
+            mock_run.assert_not_called()
+
+    def test_get_models_deduplicates_and_falls_back_to_free_models(self):
+        first_free = fleet.FREE_MODELS[0] if fleet.FREE_MODELS else "opencode/big-pickle"
+        mock_res = MagicMock(
+            returncode=0,
+            stdout=json.dumps([{"model": first_free}, {"name": "custom-agy-model"}]),
+        )
+        with patch.object(fleet, "_load_cache", return_value=None), \
+             patch.object(fleet, "_save_cache") as mock_save, \
+             patch.object(fleet, "_resolve_bin", return_value="/usr/bin/agy"), \
+             patch("os.path.exists", return_value=True), \
+             patch("os.access", return_value=True), \
+             patch("subprocess.run", return_value=mock_res):
+            models = fleet.get_models()
+            self.assertIn("custom-agy-model", models)
+            self.assertEqual(models.count(first_free), 1)
+            mock_save.assert_called_once_with(models)
+
 
 if __name__ == "__main__":
     unittest.main()
