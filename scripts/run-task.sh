@@ -416,7 +416,7 @@ is_forbidden_file() {
   return 1
 }
 
-STAGED_FILES="$(git diff --cached --name-only --diff-filter=ACMR 2>/dev/null || true)"
+STAGED_FILES="$(git diff --cached --name-only 2>/dev/null || true)"
 while IFS= read -r f; do
   [[ -n "$f" ]] || continue
   if is_forbidden_file "$f"; then

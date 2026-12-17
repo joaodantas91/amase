@@ -417,6 +417,21 @@ class TestRunTaskRetryAndSplit(unittest.TestCase):
         self.assertNotEqual(blocked.returncode, 0, blocked.stdout + blocked.stderr)
         self.assertIn("BLOCKED", blocked.stderr)
 
+    def test_legacy_hook_blocks_deletion_of_red_zone_files(self):
+        wt = self._create_worktree("TASK-82")
+        for relpath in (".amase/scope.md", "package.json", ".env"):
+            self._stage_in_worktree(wt, relpath, "protected\n", force=True)
+            baseline = self._git_in_worktree(wt, "commit", "--no-verify", "-m", f"baseline {relpath}")
+            self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
+            removed = self._git_in_worktree(wt, "rm", "-q", relpath)
+            self.assertEqual(removed.returncode, 0, removed.stdout + removed.stderr)
+            blocked = self._git_in_worktree(wt, "commit", "-m", f"delete {relpath}")
+            self.assertNotEqual(blocked.returncode, 0, blocked.stdout + blocked.stderr)
+            self.assertIn("BLOCKED", blocked.stderr)
+            self.assertIn(relpath, blocked.stderr)
+            reset = self._git_in_worktree(wt, "reset", "--hard", "-q", "HEAD")
+            self.assertEqual(reset.returncode, 0, reset.stdout + reset.stderr)
+
     def test_deduplicates_existing_worktree_skills_dir(self):
         caveman_dir = os.path.join(self.repo_dir, "skills", "caveman")
         os.makedirs(caveman_dir, exist_ok=True)

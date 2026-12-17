@@ -139,6 +139,22 @@ class TestWorkerPrecommitHook(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("BLOCKED", result.stderr)
 
+    def test_blocks_deletion_of_red_zone_files(self) -> None:
+        for relpath in (".amase/scope.md", "package.json", ".env"):
+            self._stage(relpath, "protected\n", force=True)
+            subprocess.run(
+                ["git", "commit", "--no-verify", "-m", f"baseline {relpath}"],
+                cwd=self.repo,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(["git", "rm", "-q", relpath], cwd=self.repo, check=True, capture_output=True)
+            result = self._commit()
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("BLOCKED", result.stderr)
+            self.assertIn(relpath, result.stderr)
+            subprocess.run(["git", "reset", "--hard", "-q", "HEAD"], cwd=self.repo, check=True, capture_output=True)
+
 
 if __name__ == "__main__":
     unittest.main()
