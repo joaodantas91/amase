@@ -810,3 +810,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Extend `dispatch-worker.sh` to detect the absence of any GUI terminal (no `TERMINAL_CMD`) and automatically start a detached `tmux` session for the worker, preserving the original non‑interactive behavior.
   - **Files:** `scripts/dispatch-worker.sh`, `scripts/fallback-tmux.sh`
   - **Criteria:** In a headless environment (e.g., `DISPLAY=` and `TMUX=` unset), running `builder_visible_tab=1 bash scripts/fallback-tmux.sh` creates a new tmux session named `worker_<pid>` and `.amase/test-gate.sh` exits 0.
+
+- [x] **TASK-170: Default USE_GUI_TAB to 1 when builder_visible_tab is true and display is available**
+  - **Goal:** Update `scripts/dispatch-worker.sh` so `USE_GUI_TAB` defaults to `1` when `BUILDER_VISIBLE_TAB` is `true`, `TERMINAL_BIN` is non-empty, and `DISPLAY` or `WAYLAND_DISPLAY` is set (unless `AMASE_GUI_TAB=0` is explicitly set).
+  - **Files:** `scripts/dispatch-worker.sh`
+  - **Criteria:** `AMASE_GUI_TAB` is not required to open a visible terminal tab when `builder_visible_tab` is `true` and a GUI display/terminal is present, and `.amase/test-gate.sh` exits 0.
