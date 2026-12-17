@@ -34,10 +34,10 @@ if [ -f "$CONFIG_FILE" ]; then
   BUILDER_VISIBLE_TAB=$(jq -r 'if .ui.builder_visible_tab != null then .ui.builder_visible_tab else true end' "$CONFIG_FILE" 2>/dev/null || echo "true")
 fi
 
-# Default USE_GUI_TAB to 1 when builder_visible_tab is true, TERMINAL_BIN is non-empty, and display is available (unless AMASE_GUI_TAB=0)
+# Default USE_GUI_TAB to 1 only for interactive terminals when builder_visible_tab is true, a terminal is available, and a display exists (AMASE_GUI_TAB=1 forces, AMASE_GUI_TAB=0 disables)
 if [[ "${AMASE_GUI_TAB:-}" == "0" ]]; then
   USE_GUI_TAB=0
-elif [[ "$BUILDER_VISIBLE_TAB" != "false" && -n "$TERMINAL_BIN" && -n "${DISPLAY:-${WAYLAND_DISPLAY:-}}" ]]; then
+elif [[ "$BUILDER_VISIBLE_TAB" != "false" && -n "$TERMINAL_BIN" && -n "${DISPLAY:-${WAYLAND_DISPLAY:-}}" && ( "${AMASE_GUI_TAB:-}" == "1" || -t 1 ) ]]; then
   USE_GUI_TAB=1
 elif [[ "$BUILDER_VISIBLE_TAB" != "false" && "${AMASE_GUI_TAB:-}" == "1" ]]; then
   USE_GUI_TAB=1

@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ## [4.0.0] - 2026-12-17
+### Fixed
+- Restored non-interactive TTY guard for worker GUI tabs: workers called from agent/automation subshells no longer open terminal tabs unless `AMASE_GUI_TAB=1` is explicit.
 ### Added
 - Provider-/runner-agnostic model registry (`scripts/model_registry.py`) discovering models and metadata from OpenCode (`/api/model` + `models`), agy, and Ollama.
 - Model metadata overlay for runner, provider, tier, cost, context, capabilities, and effort variants.
