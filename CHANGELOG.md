@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - fix(TASK-192): sync test-wiring pre-commit hook with hardened guards
 - fix(TASK-ENG-9F6C59DA): stop false FLEET_EXHAUSTED on settled worktrees
 - fix(TASK-193): report schema v3 in init-project.sh heal and init status messages
+- fix(TASK-197): remove automatic release on backlog completion
 
 ## [4.0.1] - 2026-12-17
 ### Fixed
