@@ -1,9 +1,9 @@
 - [ ] **TASK-197: Remove auto-release from backlog completion branch**
-  - **Goal:** Remove the automatic `release.py` invocation when the backlog is exhausted, preserve explicit `amase release` modes, update the completed-backlog regression test, and correct release wording in the README.
+  - **Goal:** Remove the automatic `release.py` invocation when the backlog is exhausted, preserve explicit `amase release` modes, add completed-backlog regression coverage, and correct release wording in the README.
   - **Files:** `amase`, `tests/test_amase_cli.py`, `tests/test_cli_wiring.py`, `README.md`
   - **Depends:** none
   - **Traces:** TASK-196 failed; split step 1 (remove auto-release trigger).
-  - **Decision:** Only the completion-branch call is removed; explicit release paths stay as they are. Loop tests must isolate child processes from inherited `AMASE_ONCE`.
+  - **Decision:** Only the completion-branch call is removed; explicit release paths stay as they are. Clear inherited `AMASE_ONCE` in both summary-loop subprocess tests in `tests/test_cli_wiring.py`.
   - **Criteria:** `bash -n amase && python3 -m unittest tests.test_amase_cli tests.test_cli_wiring && .amase/test-gate.sh` exits 0.
 
 - [ ] **TASK-194: Add regression tests for detect-terminal.sh terminal selection precedence**
