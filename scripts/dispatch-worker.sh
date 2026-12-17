@@ -128,6 +128,54 @@ cleanup_on_interrupt() {
 }
 trap cleanup_on_interrupt INT TERM
 
+# AMASE_PRECOMMIT_HOOK_START
+install_precommit_hook() {
+  local worktree="$1"
+  local hook_dir hook_path
+  hook_dir="$(git -C "$worktree" rev-parse --git-path hooks)"
+  if [[ "$hook_dir" != /* ]]; then
+    hook_dir="$worktree/$hook_dir"
+  fi
+  mkdir -p "$hook_dir"
+  hook_path="$hook_dir/pre-commit"
+  if [[ -f "$hook_path" ]] && ! grep -q "AMASE worker pre-commit guard" "$hook_path"; then
+    cp "$hook_path" "$hook_path.amase-bak"
+  fi
+  cat > "$hook_path" <<'HOOK'
+#!/usr/bin/env bash
+# AMASE worker pre-commit guard: block Red Zone files and type bypasses.
+set -euo pipefail
+
+is_forbidden_file() {
+  case "$1" in
+    .env|.env.*|*/.env|*/.env.*) return 0 ;;
+    .amase/scope.md) return 0 ;;
+    package.json|Cargo.toml|pyproject.toml|requirements.txt|go.mod) return 0 ;;
+  esac
+  return 1
+}
+
+STAGED_FILES="$(git diff --cached --name-only --diff-filter=ACMR 2>/dev/null || true)"
+while IFS= read -r f; do
+  [[ -n "$f" ]] || continue
+  if is_forbidden_file "$f"; then
+    echo "[-] BLOCKED: Forbidden file '$f' is staged for commit." >&2
+    exit 1
+  fi
+done <<< "$STAGED_FILES"
+
+TS_DIFF="$(git diff --cached --unified=0 -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.svelte' 2>/dev/null || true)"
+if printf '%s\n' "$TS_DIFF" | grep '^+' | grep -v '^+++' | grep -qE '(as any|@ts-ignore)'; then
+  echo "[-] BLOCKED: Forbidden type bypass ('as any' or '@ts-ignore') found in staged changes." >&2
+  exit 1
+fi
+exit 0
+HOOK
+  chmod +x "$hook_path"
+  echo "[+] Installed worker pre-commit hook at $hook_path"
+}
+# AMASE_PRECOMMIT_HOOK_END
+
 # Safe Environment Inheritance from parent repo if not already present
 PARENT_REPO="$(cd "$WORKTREE/../.." 2>/dev/null && pwd || true)"
 if [[ -n "$PARENT_REPO" && -f "$PARENT_REPO/.env" && ! -f "$WORKTREE/.env" ]]; then
@@ -136,6 +184,8 @@ if [[ -n "$PARENT_REPO" && -f "$PARENT_REPO/.env" && ! -f "$WORKTREE/.env" ]]; t
     echo -e "\n.env\n.env.*\n" >> "$WORKTREE/.gitignore"
   fi
 fi
+
+install_precommit_hook "$WORKTREE"
 
 rm -f "$LOG_FILE" "$DONE_FILE"
 

@@ -1,0 +1,120 @@
+"""TASK-181: worker worktree pre-commit hook blocks forbidden files and type bypasses."""
+
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DISPATCH_SCRIPT = REPO_ROOT / "scripts" / "dispatch-worker.sh"
+START_MARKER = "# AMASE_PRECOMMIT_HOOK_START"
+END_MARKER = "# AMASE_PRECOMMIT_HOOK_END"
+
+
+def _extract_hook_installer() -> str:
+    lines = DISPATCH_SCRIPT.read_text(encoding="utf-8").splitlines()
+    capturing = False
+    block: list[str] = []
+    for line in lines:
+        if line.strip() == START_MARKER:
+            capturing = True
+            continue
+        if line.strip() == END_MARKER and capturing:
+            break
+        if capturing:
+            block.append(line)
+    assert block, "Could not locate pre-commit hook installer in dispatch-worker.sh"
+    return "\n".join(block) + "\n"
+
+
+class TestWorkerPrecommitHook(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.mkdtemp(prefix="amase-precommit-test-")
+        self.repo = Path(self.tmpdir) / "repo"
+        self.repo.mkdir()
+        subprocess.run(["git", "init", "-b", "main"], cwd=self.repo, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=self.repo, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=self.repo, check=True)
+        (self.repo / "README.md").write_text("test\n", encoding="utf-8")
+        subprocess.run(["git", "add", "README.md"], cwd=self.repo, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=self.repo, check=True, capture_output=True)
+        self._install_hook()
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _install_hook(self) -> Path:
+        installer = Path(self.tmpdir) / "install_hook.sh"
+        installer.write_text(
+            _extract_hook_installer() + '\ninstall_precommit_hook "$1"\n',
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            ["bash", str(installer), str(self.repo)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        hook = self.repo / ".git" / "hooks" / "pre-commit"
+        self.assertTrue(hook.is_file())
+        self.assertTrue(os.stat(hook).st_mode & stat.S_IXUSR)
+        return hook
+
+    def _stage(self, relpath: str, content: str, force: bool = False) -> None:
+        target = self.repo / relpath
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        cmd = ["git", "add"]
+        if force:
+            cmd.append("-f")
+        cmd.append(relpath)
+        subprocess.run(cmd, cwd=self.repo, check=True, capture_output=True)
+
+    def _commit(self) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["git", "commit", "-m", "test commit"],
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_dispatcher_installs_hook_in_worktree(self) -> None:
+        source = DISPATCH_SCRIPT.read_text(encoding="utf-8")
+        self.assertIn('install_precommit_hook "$WORKTREE"', source)
+
+    def test_blocks_ts_ignore(self) -> None:
+        self._stage("src/app.ts", "// @ts-ignore\nconst value: number = readValue();\n")
+        result = self._commit()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("BLOCKED", result.stderr)
+
+    def test_blocks_as_any(self) -> None:
+        self._stage("src/app.ts", "const value = readValue() as any;\n")
+        result = self._commit()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("BLOCKED", result.stderr)
+
+    def test_blocks_env_file(self) -> None:
+        self._stage(".env", "API_KEY=secret\n", force=True)
+        result = self._commit()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(".env", result.stderr)
+
+    def test_blocks_env_variant_file(self) -> None:
+        self._stage(".env.production", "API_KEY=secret\n", force=True)
+        result = self._commit()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_allows_clean_staged_file(self) -> None:
+        self._stage("src/clean.ts", "export const answer: number = 42;\n")
+        result = self._commit()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
