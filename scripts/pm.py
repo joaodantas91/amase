@@ -301,6 +301,9 @@ Respond ONLY with markdown tasks in this exact format:
 - [ ] **TASK-{next_num:02d}: <Title>**
   - **Goal:** <Goal in 1 sentence>
   - **Files:** <Exact target files (max 2)>
+  - **Depends:** <Comma-separated prerequisite TASK-XX ids, or none>
+  - **Traces:** <Objective, discovery, or evidence reference for goal traceability, or none>
+  - **Decision:** <Optional one-line accepted decision; omit when not important>
   - **Criteria:** <Deterministic command/test verification exiting 0>
 """
 
@@ -334,6 +337,9 @@ Respond ONLY with 2-3 smaller markdown tasks in this exact format:
 - [ ] **TASK-{next_num:02d}: <Title>**
   - **Goal:** <Goal in 1 sentence>
   - **Files:** <Exact target files (max 2)>
+  - **Depends:** <Comma-separated prerequisite TASK-XX ids (e.g. the first sub-task), or none>
+  - **Traces:** <Reference to the failed task or evidence being split, or none>
+  - **Decision:** <Optional one-line accepted decision; omit when not important>
   - **Criteria:** <Deterministic command/test verification exiting 0>
 """
 
@@ -366,13 +372,42 @@ def _has_unbalanced_quotes(text: str) -> str | None:
     return None
 
 
+def _task_field_value(block_text: str, field: str) -> str | None:
+    """Return the value of an optional single-line task field, or None if absent."""
+    match = re.search(
+        rf"^\s*-\s*\*\*{field}:\*\*\s*(.*)$", block_text, flags=re.MULTILINE
+    )
+    return match.group(1).strip() if match else None
+
+
+def _validate_depends_value(
+    depends: str,
+    block_text: str,
+) -> str | None:
+    """Return a reason string when a Depends value is malformed or self-referencing."""
+    if depends.lower() == "none":
+        return None
+    self_id_match = re.match(r"^- \[ \] \*\*(TASK-\d+):", block_text)
+    self_id = self_id_match.group(1) if self_id_match else ""
+    for token in re.split(r"[\s,]+", depends):
+        token = token.strip("`*[]().,;")
+        if not token:
+            continue
+        if not re.fullmatch(r"TASK-\d+", token):
+            return f"invalid Depends reference: {token}"
+        if token == self_id:
+            return f"self-referencing Depends entry: {token}"
+    return None
+
+
 def validate_task_block(
     block_text: str,
     scope_path: str | None = None,
     discovery_path: str | None = None,
     repo_dir: str | None = None,
 ) -> tuple[bool, str]:
-    """Validate a TASK-XX markdown block for balanced quotes, complete Criteria, and unblocked Files."""
+    """Validate a TASK-XX markdown block for balanced quotes, complete Criteria, optional
+    Depends/Traces/Decision fields, and unblocked Files."""
     if not block_text or not block_text.strip():
         return False, "empty task block"
 
@@ -392,6 +427,19 @@ def validate_task_block(
 
     if criteria.endswith(("...", "…", "\\", "&&", "||", "|")):
         return False, "truncated Criteria string"
+
+    for field in ("Depends", "Traces", "Decision"):
+        value = _task_field_value(block_text, field)
+        if value is None:
+            continue
+        if not value:
+            return False, f"empty {field} string"
+        if value.endswith(("...", "…", "\\", "&&", "||", "|")):
+            return False, f"truncated {field} string"
+        if field == "Depends":
+            depends_err = _validate_depends_value(value, block_text)
+            if depends_err:
+                return False, depends_err
 
     file_entries = scout.extract_task_files(block_text)
     if len(file_entries) > 2:
@@ -592,6 +640,8 @@ def build_dry_run_task(
         f"- [ ] **TASK-{task_num:02d}: {title}**",
         f"  - **Goal:** {clean_obj}",
         f"  - **Files:** {files_str}",
+        "  - **Depends:** none",
+        "  - **Traces:** user objective",
         "  - **Criteria:** .amase/test-gate.sh passes with exit code 0",
     ])
 
