@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-17
+### Fixed
+- Restored visible worker terminal tabs by default when `ui.builder_visible_tab` is true and a display/terminal is available, including AI/orchestrator non-TTY calls; each worker gets one titled tab with progress and auto-closes on completion.
+- Headless mode remains controlled by `ui.builder_visible_tab: false`, `amase --headless`/`--no-gui`, or `AMASE_GUI_TAB=0`.
+
 ## [4.0.0] - 2026-12-17
 ### Fixed
 - Restored non-interactive TTY guard for worker GUI tabs: workers called from agent/automation subshells no longer open terminal tabs unless `AMASE_GUI_TAB=1` is explicit.

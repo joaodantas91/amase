@@ -14,7 +14,7 @@ A unified CLI for orchestrating autonomous AI fleets with isolated Git worktrees
 - **Token-diet governance**: Strict scope boundaries via `.amase/scope.md`, local AST symbol extraction (`scripts/outline-ast.py`), and 0-token host offloading.
 - **Automatic settlement & release**: Test gate → diff audit → merge → backlog update → worktree prune → SemVer release.
 - **Sleep inhibition**: Automatically engages `systemd-inhibit` on Linux during autonomous loops (bypass with `--no-inhibit`).
-- **Worker UI safety**: GUI tabs open only for interactive terminals when `ui.builder_visible_tab` is true (override with `AMASE_GUI_TAB=0/1`); agent/automation subshells run detached tmux or headless unless explicitly forced.
+- **Worker UI safety**: when `ui.builder_visible_tab` is true (default) and a terminal/display is available, each worker opens one titled terminal tab (also from AI orchestrator calls), shows progress, and auto-closes on completion. Set `ui.builder_visible_tab: false` or run `amase --headless` for headless/tmux mode; `AMASE_GUI_TAB=0/1` overrides.
 
 ---
 

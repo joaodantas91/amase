@@ -912,7 +912,7 @@ class TestCliAndRoutingWiring(unittest.TestCase):
                 "Verify all tests pass with exit code 0. When finished, commit your changes with git."
             )
             env = os.environ.copy()
-            env["AMASE_GUI_TAB"] = "1"
+            env.pop("AMASE_GUI_TAB", None)
             env["DISPLAY"] = ":0"
             env["AMASE_TERMINAL"] = mock_ptyxis
             env["OPENCODE_BIN"] = mock_opencode
