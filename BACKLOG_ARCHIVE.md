@@ -787,3 +787,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Add a `get_models(runner_name)` function that reads `~/.amase/fleet.yaml` (fallback to `config/fleet.yaml`) and returns the list of models for the specified runner.  
   - **Files:** `scripts/fleet.py`  
   - **Criteria:** `python3 -c "import scripts.fleet as f; assert isinstance(f.get_models('agy'), list)"` exits 0  
+
+- [x] **TASK-165: Add unit test for CLI wiring**  
+  - **Goal:** Create `tests/test_cli_wiring.py` that invokes `dispatch-worker.sh` with each supported runner and asserts the output model list matches the data in a temporary fleet.yaml fixture.  
+  - **Files:** `tests/test_cli_wiring.py`  
+  - **Criteria:** `python3 -m unittest tests/test_cli_wiring.py` exits 0.
