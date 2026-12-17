@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(TASK-176): completed by opencode-go/deepseek-v4.1-flash#high
 - feat(TASK-177): route designer persona through policy-routed query_fleet
 
+### Changed
+- chore(TASK-178): mark task complete
+
 ## [4.0.1] - 2026-12-17
 ### Fixed
 - Restored visible worker terminal tabs by default when `ui.builder_visible_tab` is true and a display/terminal is available, including AI/orchestrator non-TTY calls; each worker gets one titled tab with progress and auto-closes on completion.
