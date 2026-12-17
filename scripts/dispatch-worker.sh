@@ -231,6 +231,10 @@ for MODEL in "${MODELS[@]}"; do
   if [[ -f "$GLOBAL_OP_LOG" ]]; then
     INIT_GLOBAL_OFFSET=$(stat -c%s "$GLOBAL_OP_LOG" 2>/dev/null || echo 0)
   fi
+  INIT_LOG_OFFSET=0
+  if [[ -f "$LOG_FILE" ]]; then
+    INIT_LOG_OFFSET=$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)
+  fi
 
   RUNNER_CONFIG="$WORKTREE/.amase/config.json"
   RUNNER_KIND="opencode"
@@ -283,7 +287,7 @@ for MODEL in "${MODELS[@]}"; do
   while kill -0 "$WORKER_PID" 2>/dev/null; do
     QUOTA_HIT=0
     QUOTA_PATTERN='Free usage limit reached|rate_limit_exceeded|insufficient_quota|exceeded your current quota|quota exceeded|HTTP 429'
-    if grep -qE "$QUOTA_PATTERN" "$LOG_FILE" 2>/dev/null; then
+    if [[ -f "$LOG_FILE" ]] && [[ "$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)" -gt "$INIT_LOG_OFFSET" ]] && tail -c +$((INIT_LOG_OFFSET + 1)) "$LOG_FILE" 2>/dev/null | grep -qE "$QUOTA_PATTERN"; then
       QUOTA_HIT=1
     elif [[ "$RUNNER_KIND" != agy && -f "$GLOBAL_OP_LOG" ]]; then
       CURR_OFFSET=$(stat -c%s "$GLOBAL_OP_LOG" 2>/dev/null || echo 0)
@@ -307,7 +311,7 @@ for MODEL in "${MODELS[@]}"; do
 
     # SQLite busy or locked detection: back off and retry
     SQLITE_BUSY=0
-    if grep -q "database is locked" "$LOG_FILE" 2>/dev/null; then
+    if [[ -f "$LOG_FILE" ]] && [[ "$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)" -gt "$INIT_LOG_OFFSET" ]] && tail -c +$((INIT_LOG_OFFSET + 1)) "$LOG_FILE" 2>/dev/null | grep -q "database is locked"; then
       SQLITE_BUSY=1
     elif [[ -f "$GLOBAL_OP_LOG" ]]; then
       CURR_OFFSET=$(stat -c%s "$GLOBAL_OP_LOG" 2>/dev/null || echo 0)
