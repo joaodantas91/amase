@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - chore(TASK-178): mark task complete
 
+### Fixed
+- fix(TASK-180): fail loudly on dispatcher syntax errors with plain bash -n
+
 ## [4.0.1] - 2026-12-17
 ### Fixed
 - Restored visible worker terminal tabs by default when `ui.builder_visible_tab` is true and a display/terminal is available, including AI/orchestrator non-TTY calls; each worker gets one titled tab with progress and auto-closes on completion.
