@@ -211,7 +211,16 @@ while IFS= read -r f; do
 done <<< "$STAGED_FILES"
 
 TS_DIFF="$(git diff --cached --unified=0 -- '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' '*.svelte' '*.vue' 2>/dev/null || true)"
-if printf '%s\n' "$TS_DIFF" | grep '^+' | grep -v '^+++' | grep -E '(^|[^A-Za-z0-9_$])as[[:space:]]+any([^A-Za-z0-9_$]|$)|@ts-ignore' >/dev/null; then
+TYPE_BYPASS_RE='(^|[^A-Za-z0-9_$])as[[:space:]]+any([^A-Za-z0-9_$]|$)|@ts-ignore'
+TYPE_BYPASS_FOUND=0
+while IFS= read -r line; do
+  [[ "$line" == +* && "$line" != +++* ]] || continue
+  if [[ "$line" =~ $TYPE_BYPASS_RE ]]; then
+    TYPE_BYPASS_FOUND=1
+    break
+  fi
+done <<< "$TS_DIFF"
+if [[ "$TYPE_BYPASS_FOUND" -eq 1 ]]; then
   echo "[-] BLOCKED: Forbidden type bypass ('as any' or '@ts-ignore') found in staged changes." >&2
   exit 1
 fi

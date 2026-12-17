@@ -397,6 +397,24 @@ class TestRunTaskRetryAndSplit(unittest.TestCase):
         self.assertNotEqual(blocked.returncode, 0, blocked.stdout + blocked.stderr)
         self.assertIn("BLOCKED", blocked.stderr)
 
+    def test_legacy_hook_blocks_large_diff_with_bypass_at_end(self):
+        wt = self._create_worktree("TASK-81")
+        lines = [f"const v{i} = {i};" for i in range(20000)]
+        lines.append("const x = y as  any;")
+        self._stage_in_worktree(wt, "src/large-end.ts", "\n".join(lines) + "\n")
+        blocked = self._git_in_worktree(wt, "commit", "-m", "large diff with bypass at end")
+        self.assertNotEqual(blocked.returncode, 0, blocked.stdout + blocked.stderr)
+        self.assertIn("BLOCKED", blocked.stderr)
+
+    def test_legacy_hook_blocks_large_diff_with_ts_ignore_at_end(self):
+        wt = self._create_worktree("TASK-80")
+        lines = [f"const v{i} = {i};" for i in range(20000)]
+        lines.append("// @ts-ignore")
+        self._stage_in_worktree(wt, "src/large-ignore.ts", "\n".join(lines) + "\n")
+        blocked = self._git_in_worktree(wt, "commit", "-m", "large diff with ts-ignore at end")
+        self.assertNotEqual(blocked.returncode, 0, blocked.stdout + blocked.stderr)
+        self.assertIn("BLOCKED", blocked.stderr)
+
     def test_legacy_hook_blocks_whitespace_variant_of_as_any(self):
         wt = self._create_worktree("TASK-85")
         self._stage_in_worktree(wt, "src/space.ts", "const value = readValue() as  any;\n")

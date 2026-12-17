@@ -122,6 +122,14 @@ class TestWorkerPrecommitHook(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("BLOCKED", result.stderr)
 
+    def test_blocks_large_diff_with_bypass_at_end(self) -> None:
+        lines = [f"const v{i} = {i};" for i in range(20000)]
+        lines.append("// @ts-ignore")
+        self._stage("src/large-end.ts", "\n".join(lines) + "\n")
+        result = self._commit()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("BLOCKED", result.stderr)
+
     def test_blocks_whitespace_variant_of_as_any(self) -> None:
         self._stage("src/space.ts", "const value = readValue() as  any;\n")
         result = self._commit()
