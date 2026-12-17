@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- fix(TASK-171): use absolute path for RUNNER_SCRIPT in dispatch-worker.sh
 
 ## [3.10.0] - 2026-12-17
 ### Added
