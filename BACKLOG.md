@@ -1,11 +1,3 @@
-- [ ] **TASK-197: Remove auto-release from backlog completion branch**
-  - **Goal:** Remove the automatic `release.py` invocation when the backlog is exhausted, preserve explicit `amase release` modes, add completed-backlog regression coverage, and correct release wording in the README.
-  - **Files:** `amase`, `tests/test_amase_cli.py`, `tests/test_cli_wiring.py`, `README.md`
-  - **Depends:** none
-  - **Traces:** TASK-196 failed; split step 1 (remove auto-release trigger).
-  - **Decision:** Only the completion-branch call is removed; explicit release paths stay as they are. Clear inherited `AMASE_ONCE` in both summary-loop subprocess tests in `tests/test_cli_wiring.py`.
-  - **Criteria:** `bash -n amase && python3 -m unittest tests.test_amase_cli tests.test_cli_wiring && .amase/test-gate.sh` exits 0.
-
 - [ ] **TASK-194: Add regression tests for detect-terminal.sh terminal selection precedence**
   - **Goal:** Add deterministic unit tests covering `detect_terminal_cmd` precedence (`AMASE_TERMINAL` > `TERMINAL` > kitty/wezterm sockets > `DISPLAY` candidate loop > tmux fallback) using stubbed `PATH` binaries and env isolation. (`Priority`: `P2`, `Confidence`: `HIGH`, `Evidence`: `scripts/detect-terminal.sh:8`, `scripts/detect-terminal.sh:12`, `scripts/detect-terminal.sh:29`, `scripts/detect-terminal.sh:33`, `scripts/dispatch-worker.sh:84`)
   - **Files:** `scripts/detect-terminal.sh`, `tests/test_detect_terminal.py`
@@ -20,4 +12,3 @@
   - **Goal:** Fix engine limitation (FLEET_EXHAUSTED) observed in project 'TASK-998': All worker fleet models failed without producing a valid git commit for TASK-998
   - **Files:** scripts/dispatch-worker.sh
   - **Criteria:** bash -n scripts/dispatch-worker.sh && .amase/test-gate.sh passes.
-

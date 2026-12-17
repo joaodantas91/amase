@@ -940,3 +940,11 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Goal:** Update the stale `(schema v2)` summary output in `scripts/init-project.sh` to report `(schema v3)` so CLI status matches the config written by the v3 builder, and assert the output in tests. (`Priority`: `P2`, `Confidence`: `HIGH`, `Evidence`: `scripts/init-project.sh:279`, `scripts/init-project.sh:281`, `scripts/init-project.sh:21`)
   - **Files:** `scripts/init-project.sh`, `tests/test_cli_wiring.py`
   - **Criteria:** `bash -n scripts/init-project.sh && python3 -m unittest tests.test_cli_wiring && .amase/test-gate.sh` exits 0.
+
+- [x] **TASK-197: Remove auto-release from backlog completion branch**
+  - **Goal:** Remove the automatic `release.py` invocation when the backlog is exhausted, preserve explicit `amase release` modes, add completed-backlog regression coverage, and correct release wording in the README.
+  - **Files:** `amase`, `tests/test_amase_cli.py`, `tests/test_cli_wiring.py`, `README.md`
+  - **Depends:** none
+  - **Traces:** TASK-196 failed; split step 1 (remove auto-release trigger).
+  - **Decision:** Only the completion-branch call is removed; explicit release paths stay as they are. Clear inherited `AMASE_ONCE` in both summary-loop subprocess tests in `tests/test_cli_wiring.py`.
+  - **Criteria:** `bash -n amase && python3 -m unittest tests.test_amase_cli tests.test_cli_wiring && .amase/test-gate.sh` exits 0.
