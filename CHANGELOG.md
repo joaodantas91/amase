@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - fix(TASK-180): fail loudly on dispatcher syntax errors with plain bash -n
 - fix(TASK-ENG-01): scope post-run quota recording to per-model log bytes
 - fix(TASK-182): align token_audit pruning with prune-prompt nocompress preservation
+- fix(TASK-184): capture worker runner PID and exit status from timeout
 
 ## [4.0.1] - 2026-12-17
 ### Fixed
