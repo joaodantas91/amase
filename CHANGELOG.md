@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(TASK-159): load ~/.amase/fleet.yaml with config/fleet.yaml fallback
 - feat(TASK-160): completed by nvidia/nvidia/nemotron-3.5-lightning-30b-a3b
 - feat(TASK-162): update default config.json persona_routing models
+- feat(TASK-167): detect active desktop/terminal environment
 
 ## [3.8.0] - 2026-12-05
 ### Added
