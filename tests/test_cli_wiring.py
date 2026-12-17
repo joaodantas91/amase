@@ -1231,6 +1231,97 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             self.assertNotIn("sk-amase-master-key", content, f"Hardcoded key in {path}")
             self.assertIsNone(user_path_re.search(content), f"Hardcoded user path in {path}")
 
+    def test_dispatch_worker_runners_match_fleet_yaml_fixture(self):
+        """Invoke dispatch-worker.sh with opencode and agy runners against a temp fleet.yaml fixture."""
+        dispatch_script = os.path.join(REPO_ROOT, "scripts", "dispatch-worker.sh")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fleet_yaml = os.path.join(tmpdir, "fleet.yaml")
+            with open(fleet_yaml, "w", encoding="utf-8") as f:
+                f.write(
+                    "model_list:\n"
+                    "  - model_name: coding-fleet\n"
+                    "    litellm_params:\n"
+                    "      model: opencode/fixture-coding-free\n"
+                    "  - model_name: pro-fleet\n"
+                    "    litellm_params:\n"
+                    "      model: agy/gemini-4-hydrogen-low\n"
+                )
+
+            bin_dir = os.path.join(tmpdir, "bin")
+            os.makedirs(bin_dir, exist_ok=True)
+            mock_tmux = os.path.join(bin_dir, "tmux")
+            with open(mock_tmux, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    "if [[ \"$1\" == \"kill-session\" ]]; then exit 0; fi\n"
+                    "while [[ $# -gt 0 && \"$1\" != \"-c\" ]]; do shift; done\n"
+                    "shift 2\n"
+                    "exec \"$@\" >/dev/null 2>&1 &\n"
+                )
+            os.chmod(mock_tmux, 0o755)
+
+            # 1. Test opencode runner
+            opencode_worktree = self._init_temp_worktree(tmpdir, "TASK-165-OC")
+            opencode_log = os.path.join(tmpdir, "opencode-models.log")
+            mock_opencode = os.path.join(tmpdir, "mock-opencode")
+            with open(mock_opencode, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    f"printf '%s\\n' \"$@\" >> {opencode_log!r}\n"
+                    "echo 'done' > work.txt\n"
+                    "git add work.txt && git commit -m 'test(TASK-165): opencode mock commit' >/dev/null 2>&1\n"
+                )
+            os.chmod(mock_opencode, 0o755)
+
+            env = os.environ.copy()
+            env.pop("AMASE_GUI_TAB", None)
+            env["AMASE_FLEET_CONFIG"] = fleet_yaml
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            env["OPENCODE_BIN"] = mock_opencode
+
+            res_oc = subprocess.run(
+                ["bash", dispatch_script, opencode_worktree, "Test opencode runner", "opencode/fixture-coding-free"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(res_oc.returncode, 0, res_oc.stdout + res_oc.stderr)
+            with open(opencode_log, "r", encoding="utf-8") as f:
+                oc_models = f.read().splitlines()
+            self.assertIn("opencode/fixture-coding-free", oc_models)
+
+            # 2. Test agy runner (pro tier)
+            agy_worktree = self._init_temp_worktree(tmpdir, "TASK-165-AGY")
+            os.makedirs(os.path.join(agy_worktree, ".amase"), exist_ok=True)
+            with open(os.path.join(agy_worktree, ".amase", "config.json"), "w", encoding="utf-8") as f:
+                json.dump({"model_tier": "pro"}, f)
+
+            agy_log = os.path.join(tmpdir, "agy-models.log")
+            mock_agy = os.path.join(bin_dir, "agy")
+            with open(mock_agy, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    f"printf '%s\\n' \"$@\" >> {agy_log!r}\n"
+                    "echo 'done' > work.txt\n"
+                    "git add work.txt && git commit -m 'test(TASK-165): agy mock commit' >/dev/null 2>&1\n"
+                )
+            os.chmod(mock_agy, 0o755)
+
+            res_agy = subprocess.run(
+                ["bash", dispatch_script, agy_worktree, "Test agy runner", "opencode/fixture-coding-free"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(res_agy.returncode, 0, res_agy.stdout + res_agy.stderr)
+            with open(agy_log, "r", encoding="utf-8") as f:
+                agy_models = f.read().splitlines()
+            self.assertIn("gemini-4-hydrogen-low", agy_models)
+
 
 if __name__ == "__main__":
     unittest.main()
