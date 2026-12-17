@@ -240,9 +240,9 @@ for MODEL in "${MODELS[@]}"; do
     fi
   elif [[ "$RUNNER_KIND" == "opencode" ]]; then
     if command -v stdbuf >/dev/null 2>&1; then
-      timeout --kill-after=5s 120s stdbuf -oL -eL "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" &
+      timeout --kill-after=5s 120s stdbuf -oL -eL "$OPENCODE_BIN" run --log-level warn --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" &
     else
-      timeout --kill-after=5s 120s "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" &
+      timeout --kill-after=5s 120s "$OPENCODE_BIN" run --log-level warn --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" &
     fi
   else
     echo "[-] Unsupported runner '$RUNNER_KIND' for model $MODEL; failing over..." | tee -a "$LOG_FILE"
