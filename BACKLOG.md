@@ -7,11 +7,6 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-184: Fix Worker Runner Pipeline PID/Exit Status Capture in dispatch-worker.sh**
-  - **Goal:** Stop `dispatch-worker.sh` from recording the pipeline tail (`tee`/`stream_filter.py`) as `WORKER_PID`, so timeout/runner exit codes are preserved (e.g., `124` classified as `timeout`), watchdog stops kill the real worker process, and `FLEET_EXHAUSTED` incidents reflect actual model failures instead of misattributed pipeline exits (`Priority`: `P1`, `Confidence`: `HIGH`, `Evidence`: `scripts/dispatch-worker.sh:322`, `scripts/dispatch-worker.sh:328`, `scripts/dispatch-worker.sh:336`, `scripts/dispatch-worker.sh:389`)
-  - **Files:** scripts/dispatch-worker.sh, tests/test_dispatch_worker.py
-  - **Criteria:** `python3 -m unittest tests.test_dispatch_worker tests.test_dispatch_failover && bash -n scripts/dispatch-worker.sh && .amase/test-gate.sh` exits 0, with a test proving the generated runner captures the timeout/runner exit status (including `124` → `timeout`) and never treats `tee`/`stream_filter.py` as the killed worker PID
-
 - [ ] **TASK-185: Add Unit Tests for Token Extraction and Telemetry Backfill**
   - **Goal:** Cover `scripts/extract_tokens.py` DB matching, log/duration fallback heuristics, and zero-token telemetry backfill with deterministic temporary SQLite/worktree fixtures so token metrics cannot silently regress (`Priority`: `P2`, `Confidence`: `HIGH`, `Evidence`: `scripts/extract_tokens.py:26`, `scripts/extract_tokens.py:143`, `scripts/extract_tokens.py:156`)
   - **Files:** tests/test_extract_tokens.py, scripts/extract_tokens.py
