@@ -9,6 +9,7 @@ autonomously convert real-world tool failures into self-healing backlog tasks.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -69,8 +70,19 @@ def list_incidents(status: str = "pending"):
     return incidents
 
 
+def _stable_task_id(signature: str, script: str) -> str:
+    """Derive a deterministic TASK-ENG id from the incident grouping key.
+
+    The id depends only on (signature, script), so re-running Scout while an
+    incident stays pending reproduces the same id, and distinct keys cannot be
+    aliased onto an already-filed task id.
+    """
+    key = f"{signature}|{script}".encode("utf-8")
+    return f"TASK-ENG-{hashlib.sha256(key).hexdigest()[:8].upper()}"
+
+
 def format_scout_tasks(limit: int = 3):
-    """Format pending engine incidents into TASK-ENG-XX markdown blocks for Scout."""
+    """Format pending engine incidents into stable TASK-ENG-XXXXXXXX markdown blocks for Scout."""
     pending = list_incidents(status="pending")
     if not pending:
         return ""
@@ -84,13 +96,11 @@ def format_scout_tasks(limit: int = 3):
         grouped[key].append(inc)
 
     blocks = []
-    idx = 1
-    for (sig, script), items in list(grouped.items())[:limit]:
+    for (sig, script), items in sorted(grouped.items())[:limit]:
         sample = items[-1]
         msg = sample.get("message", "Tool limitation encountered")
         proj_base = os.path.basename(sample.get("project_dir", "target-project"))
-        task_id = f"TASK-ENG-{idx:02d}"
-        idx += 1
+        task_id = _stable_task_id(sig, script)
 
         target_file = script
         if not target_file.startswith("scripts/") and not target_file == "amase":
