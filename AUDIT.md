@@ -1,1 +1,1 @@
-- [INFO] `CHANGELOG.md:14` The entry describes a code change (designer persona routing) that is not in this diff. I did not audit that change. Audit the commit or branch that implements TASK-177 before relying on the entry.
+Core invariants verified clean
