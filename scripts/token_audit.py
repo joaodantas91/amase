@@ -11,16 +11,33 @@ Usage:
 
 import argparse
 import glob
+import importlib.util
 import json
 import math
 import os
-import re
 import sys
 from typing import Dict, List, Any, Optional
 
 
 DEFAULT_MAX_BYTES = 3072  # 3KB orchestrator boundary invariant
 DEFAULT_MAX_TOKENS = 768  # Heuristic token limit (~3KB / 4)
+
+_PRUNE_PROMPT_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "prune-prompt.py"
+)
+
+
+def _load_prune_prompt() -> Any:
+    """Load scripts/prune-prompt.py (hyphenated filename requires importlib)."""
+    spec = importlib.util.spec_from_file_location("amase_prune_prompt", _PRUNE_PROMPT_PATH)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load prune-prompt module from {_PRUNE_PROMPT_PATH}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_prune_prompt = _load_prune_prompt()
 
 
 def estimate_tokens(text: str) -> int:
@@ -31,19 +48,9 @@ def estimate_tokens(text: str) -> int:
 
 
 def prune_content(text: str) -> str:
-    """Simulate prompt pruning: remove comments, trailing whitespace, and collapse empty lines."""
-    # Remove HTML/markdown comments <!-- ... -->
-    cleaned = re.sub(r'<!--.*?-->', '', text, flags=re.DOTALL)
-    lines = [line.rstrip() for line in cleaned.splitlines()]
-    result = []
-    prev_blank = False
-    for line in lines:
-        is_blank = (line.strip() == '')
-        if is_blank and prev_blank:
-            continue
-        prev_blank = is_blank
-        result.append(line)
-    return "\n".join(result).strip()
+    """Simulate prompt pruning using prune-prompt.py so <!-- nocompress --> blocks
+    are preserved and never counted as pruning savings."""
+    return str(_prune_prompt.prune_prompt(text)).strip()
 
 
 def audit_file(file_path: str, max_bytes: int = DEFAULT_MAX_BYTES, max_tokens: int = DEFAULT_MAX_TOKENS, repo_dir: str = "") -> Dict[str, Any]:
