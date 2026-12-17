@@ -7,7 +7,7 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-178: Stop Generic Error Events From Poisoning the Quota Cache in dispatch-worker.sh**
+- [x] **TASK-178: Stop Generic Error Events From Poisoning the Quota Cache in dispatch-worker.sh**
   - **Goal:** Narrow the post-run quota-recording grep in the generated worker runner so only real quota/rate-limit text triggers `quota_manager.py --record`, instead of the generic `"event":"error"` alternative that currently marks a provider exhausted for the 15-minute TTL after any ordinary worker error and feeds the `FLEET_EXHAUSTED` cascade (`Priority`: `P1`, `Confidence`: `HIGH`, `Evidence`: `scripts/dispatch-worker.sh:371`)
   - **Files:** scripts/dispatch-worker.sh, tests/test_stream_filter.py
   - **Criteria:** `bash -n scripts/dispatch-worker.sh && python3 -m unittest tests.test_stream_filter && .amase/test-gate.sh` exits 0, with the existing `"event":"error"` source assertion in `tests/test_stream_filter.py` replaced by a check proving a generic error line does not match the quota-recording pattern while `rate_limit_exceeded`/`HTTP 429` still does
