@@ -22,19 +22,10 @@ AGY_BIN="$(command -v agy || echo "/home/joao/.local/bin/agy")"
 ORCHESTRATOR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Universal Terminal Discovery (supports any Linux desktop environment)
-TERMINAL_BIN=""
-if [[ -n "${AMASE_TERMINAL:-}" ]] && command -v "$AMASE_TERMINAL" >/dev/null 2>&1; then
-  TERMINAL_BIN=$(command -v "$AMASE_TERMINAL")
-elif [[ -n "${TERMINAL:-}" ]] && command -v "$TERMINAL" >/dev/null 2>&1; then
-  TERMINAL_BIN=$(command -v "$TERMINAL")
-else
-  for term in ptyxis gnome-terminal kitty alacritty wezterm konsole x-terminal-emulator xterm; do
-    if command -v "$term" >/dev/null 2>&1; then
-      TERMINAL_BIN=$(command -v "$term")
-      break
-    fi
-  done
-fi
+# shellcheck source=scripts/detect-terminal.sh
+source "$ORCHESTRATOR_DIR/scripts/detect-terminal.sh"
+detect_terminal_cmd
+TERMINAL_BIN="$TERMINAL_CMD"
 
 # Read config from worktree
 CONFIG_FILE="$WORKTREE/.amase/config.json"
