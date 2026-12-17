@@ -47,7 +47,7 @@ CORE COMMANDS:
   amase reorder [dir] [--dry-run] Reorder active BACKLOG.md tasks by priority and dependencies
   amase defer <cmd> [options]     Manage DEFER-XX items in .amase/discovery.md (add|list|promote|check)
   amase release [mode] [options]  Bump version, promote CHANGELOG.md, commit, and tag (auto|patch|minor|major)
-  amase models [dir] [options]    List discovered/configured models (--json, --refresh)
+  amase models [dir] [options]    List/filter models & efforts (--tier, --provider, --role, --json, --refresh)
   amase config [options]          View or modify .amase/config.json settings
   amase stats [dir]               Show telemetry, token usage, cost, and model stats
   amase incidents [options]       List recorded engine incidents and failure retrospectives
@@ -469,6 +469,22 @@ print(f'[+] max_cost_per_task_usd set to: {val}')
 "
     exit 0
   fi
+  if [[ "${1:-}" == "--set-allow-providers" ]]; then
+    shift
+    NEW_PROVIDERS="${1:-}"
+    python3 -c "
+import json
+providers = [p.strip() for p in '$NEW_PROVIDERS'.split(',') if p.strip()]
+with open('$CONFIG_FILE', 'r') as f:
+    data = json.load(f)
+routing = data.setdefault('routing', {})
+routing['allow_providers'] = providers
+with open('$CONFIG_FILE', 'w') as f:
+    json.dump(data, f, indent=2)
+print('[+] Allowed routing providers set to: ' + (', '.join(providers) if providers else '(all discovered providers)'))
+"
+    exit 0
+  fi
   if [[ "${1:-}" == "--set-role-models" ]]; then
     shift
     ROLE_NAME="${1:-}"
@@ -501,7 +517,7 @@ print('[+] Persona ' + role + ' routing set to: ' + (', '.join(models) if models
     fi
     exit 0
   fi
-  echo "Usage: amase config [--show|--routing|--mode|--set-mode <mode>|--concurrency|--set-concurrency <sequential|parallel>|--set-prefer <free|local|paid|balanced>|--set-allow-tiers <free,local,paid,unknown>|--set-max-cost <usd|null>|--set-role-models <role> <ids>|--validate|--discovery]"
+  echo "Usage: amase config [--show|--routing|--mode|--set-mode <mode>|--concurrency|--set-concurrency <sequential|parallel>|--set-prefer <free|local|paid|balanced>|--set-allow-tiers <free,local,paid,unknown>|--set-max-cost <usd|null>|--set-allow-providers <comma>|--set-role-models <role> <ids>|--validate|--discovery]"
   exit 1
 fi
 

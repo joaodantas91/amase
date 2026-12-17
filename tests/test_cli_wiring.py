@@ -487,6 +487,7 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             "--routing",
             "--set-prefer",
             "--set-allow-tiers",
+            "--set-allow-providers",
             "--set-max-cost",
             "--set-role-models",
             "--validate",

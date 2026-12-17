@@ -211,6 +211,25 @@ def main():
         print(f"[-] Error reading telemetry file: {e}")
         sys.exit(1)
 
+    # Backfill zero-cost entries from model registry pricing metadata when available
+    try:
+        scripts_dir = os.path.dirname(os.path.abspath(__file__))
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import model_registry
+        cfg_path = os.path.join(target_dir, ".amase", "config.json")
+        cfg = model_registry.load_config(cfg_path, require_v3=True) if os.path.exists(cfg_path) else {}
+        for entry in entries:
+            if not entry.get("cost_usd") and (entry.get("tokens_in") or entry.get("tokens_out")):
+                entry["cost_usd"] = model_registry.estimate_cost_usd(
+                    entry.get("model", ""),
+                    entry.get("tokens_in", 0),
+                    entry.get("tokens_out", 0),
+                    cfg,
+                )
+    except Exception:
+        pass
+
     rows = format_table_rows(entries)
     roles_summary = compute_role_summary(entries)
     print_tables(rows, roles_summary)

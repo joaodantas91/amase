@@ -112,6 +112,40 @@ def _is_free_model_id(model_id: str) -> bool:
     return last == "free" or last.endswith("-free") or last.startswith("free-")
 
 
+def split_variant(model_id: str) -> tuple[str, str | None]:
+    """Split an OpenCode-style 'provider/model#variant' reference."""
+    if "#" in model_id:
+        base, variant = model_id.rsplit("#", 1)
+        base = base.strip()
+        variant = variant.strip()
+        if base and variant:
+            return base, variant
+    return model_id.strip(), None
+
+
+def _metadata_for(model_id: str, model_meta: dict | None) -> dict:
+    """Merge base-model and exact model metadata overrides for a model ID."""
+    if not isinstance(model_meta, dict):
+        return {}
+    base_id, _ = split_variant(model_id)
+    base = model_meta.get(base_id) if isinstance(model_meta.get(base_id), dict) else {}
+    exact = model_meta.get(model_id) if isinstance(model_meta.get(model_id), dict) else {}
+    merged = dict(base)
+    merged.update(exact)
+    return merged
+
+
+def _numeric_cost(cost) -> tuple[float | None, float | None]:
+    if not isinstance(cost, dict):
+        return None, None
+    try:
+        tin = float(cost["input"]) if "input" in cost else None
+        tout = float(cost["output"]) if "output" in cost else None
+    except (TypeError, ValueError):
+        return None, None
+    return tin, tout
+
+
 def infer_tier(model_id: str, metadata: dict | None = None) -> str:
     metadata = metadata or {}
     explicit = str(metadata.get("tier") or "").strip().lower()
@@ -119,33 +153,42 @@ def infer_tier(model_id: str, metadata: dict | None = None) -> str:
         return "free"
     if explicit in ("free", "paid"):
         return explicit
-    if model_id.startswith("ollama/") or _is_free_model_id(model_id):
+    base_id, _ = split_variant(model_id)
+    if base_id.startswith("ollama/"):
+        return "free"
+    tin, tout = _numeric_cost(metadata.get("cost"))
+    if tin is not None and tout is not None:
+        if tin == 0 and tout == 0:
+            return "free"
+        return "paid"
+    if _is_free_model_id(base_id):
         return "free"
     return "unknown"
 
 
 def _parse_identity(model_id: str, metadata: dict | None = None) -> tuple[str, str, str]:
     metadata = metadata or {}
+    base_id, _ = split_variant(model_id)
     runner = str(metadata.get("runner") or "").strip()
     provider = str(metadata.get("provider") or "").strip()
     model = str(metadata.get("model") or "").strip()
-    if model_id.startswith("agy/"):
+    if base_id.startswith("agy/"):
         runner = runner or "agy"
         provider = provider or "agy"
-        model = model or model_id.split("/", 1)[1]
-    elif model_id.startswith("ollama/"):
+        model = model or base_id.split("/", 1)[1]
+    elif base_id.startswith("ollama/"):
         runner = runner or "ollama"
         provider = provider or "ollama"
-        model = model or model_id.split("/", 1)[1]
+        model = model or base_id.split("/", 1)[1]
     else:
         runner = runner or "opencode"
-        if "/" in model_id:
-            prov, rest = model_id.split("/", 1)
+        if "/" in base_id:
+            prov, rest = base_id.split("/", 1)
             provider = provider or prov
             model = model or rest
         else:
             provider = provider or ""
-            model = model or model_id
+            model = model or base_id
     return runner, provider, model
 
 
@@ -172,8 +215,23 @@ def build_entry(
     context = meta.get("context")
     if not isinstance(context, int):
         context = None
+    variants = meta.get("variants") if isinstance(meta.get("variants"), list) else meta.get("efforts")
+    if not isinstance(variants, list):
+        variants = []
+    variants = [str(v) for v in variants if str(v).strip()]
+    base_id, variant = split_variant(model_id)
+    if "tool_call" in meta:
+        tool_call = bool(meta.get("tool_call"))
+    elif capabilities:
+        tool_call = "tools" in capabilities
+    else:
+        tool_call = None
     return {
         "id": model_id,
+        "base_id": base_id,
+        "variant": variant,
+        "variants": variants,
+        "name": str(meta.get("name") or model),
         "runner": run,
         "provider": provider,
         "model": model,
@@ -182,6 +240,8 @@ def build_entry(
         "cost": cost,
         "context": context,
         "capabilities": capabilities,
+        "tool_call": tool_call,
+        "status": meta.get("status"),
         "source": source,
         "available": bool(available),
     }
@@ -194,11 +254,13 @@ def _load_cache() -> dict | None:
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if data.get("version") != 1:
+        if data.get("version") != 2:
             return None
         if time.time() < float(data.get("expires_at", 0)):
-            raw = data.get("runners")
-            return raw if isinstance(raw, dict) else None
+            runners = data.get("runners")
+            metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+            if isinstance(runners, dict):
+                return {"runners": runners, "metadata": metadata}
     except Exception:
         return None
     return None
@@ -211,7 +273,12 @@ def _save_cache(raw: dict) -> None:
         tmp = f"{path}.tmp.{os.getpid()}"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(
-                {"version": 1, "expires_at": time.time() + CACHE_TTL_SECONDS, "runners": raw},
+                {
+                    "version": 2,
+                    "expires_at": time.time() + CACHE_TTL_SECONDS,
+                    "runners": raw.get("runners", {}),
+                    "metadata": raw.get("metadata", {}),
+                },
                 f,
                 indent=2,
             )
@@ -229,10 +296,104 @@ def clear_cache() -> None:
         pass
 
 
-def _discover_opencode() -> list[str]:
+def _extract_opencode_metadata(row: dict) -> tuple[str, dict] | None:
+    """Convert one /api/model record into (model_id, metadata)."""
+    if not isinstance(row, dict):
+        return None
+    provider = str(row.get("providerID") or "").strip()
+    model = str(row.get("modelID") or row.get("id") or "").strip()
+    if not provider or not model:
+        return None
+    model_type = row.get("type")
+    if model_type not in (None, "", "chat"):
+        return None
+    if row.get("enabled") is False:
+        return None
+    meta: dict = {"name": str(row.get("name") or model)}
+
+    variants: list[str] = []
+    raw_variants = row.get("variants")
+    if isinstance(raw_variants, list):
+        for variant in raw_variants:
+            if isinstance(variant, dict) and variant.get("id"):
+                variants.append(str(variant["id"]))
+            elif isinstance(variant, str) and variant.strip():
+                variants.append(variant.strip())
+    meta["variants"] = variants
+
+    capabilities: list[str] = []
+    caps = row.get("capabilities")
+    if isinstance(caps, dict):
+        if caps.get("tools"):
+            capabilities.append("tools")
+        inputs = caps.get("input") if isinstance(caps.get("input"), list) else []
+        if "image" in inputs:
+            capabilities.append("vision")
+        if "pdf" in inputs:
+            capabilities.append("pdf")
+    if variants:
+        capabilities.append("reasoning")
+    meta["capabilities"] = capabilities
+    if isinstance(caps, dict):
+        meta["tool_call"] = bool(caps.get("tools"))
+
+    raw_cost = row.get("cost")
+    if isinstance(raw_cost, list) and raw_cost:
+        raw_cost = raw_cost[0]
+    if isinstance(raw_cost, dict) and "input" in raw_cost and "output" in raw_cost:
+        try:
+            cost: dict = {
+                "input": float(raw_cost.get("input", 0)),
+                "output": float(raw_cost.get("output", 0)),
+            }
+            cache_cost = raw_cost.get("cache")
+            if isinstance(cache_cost, dict):
+                cost["cache"] = {
+                    "read": float(cache_cost.get("read", 0) or 0),
+                    "write": float(cache_cost.get("write", 0) or 0),
+                }
+            meta["cost"] = cost
+        except (TypeError, ValueError):
+            pass
+
+    limit = row.get("limit")
+    if isinstance(limit, dict) and isinstance(limit.get("context"), int):
+        meta["context"] = limit["context"]
+    if row.get("status"):
+        meta["status"] = str(row["status"])
+    return f"{provider}/{model}", meta
+
+
+def _discover_opencode_catalog() -> tuple[list[str], dict[str, dict]]:
+    """Discover OpenCode models and rich metadata (variants/efforts, cost, limits)."""
     bin_path = _resolve_bin("OPENCODE_BIN", "opencode", "~/.bun/bin/opencode")
     if not (bin_path and os.path.exists(bin_path) and os.access(bin_path, os.X_OK)):
-        return []
+        return [], {}
+    try:
+        res = subprocess.run(
+            [bin_path, "api", "get", "/api/model"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            data = json.loads(res.stdout)
+            rows = data.get("data") if isinstance(data, dict) else data
+            if isinstance(rows, list):
+                ids: list[str] = []
+                metadata: dict[str, dict] = {}
+                for row in rows:
+                    parsed = _extract_opencode_metadata(row)
+                    if not parsed:
+                        continue
+                    model_id, meta = parsed
+                    if model_id not in metadata:
+                        ids.append(model_id)
+                    metadata[model_id] = meta
+                if ids:
+                    return list(dict.fromkeys(ids)), metadata
+    except Exception:
+        pass
     try:
         res = subprocess.run(
             [bin_path, "models"],
@@ -241,16 +402,21 @@ def _discover_opencode() -> list[str]:
             timeout=15,
         )
         if res.returncode != 0:
-            return []
+            return [], {}
         models = []
         for line in res.stdout.splitlines():
             candidate = line.strip()
             if not candidate or candidate.startswith("-") or " " in candidate:
                 continue
             models.append(candidate)
-        return list(dict.fromkeys(models))
+        return list(dict.fromkeys(models)), {}
     except Exception:
-        return []
+        return [], {}
+
+
+def _discover_opencode() -> list[str]:
+    ids, _ = _discover_opencode_catalog()
+    return ids
 
 
 def _discover_agy() -> list[str]:
@@ -303,10 +469,14 @@ def _discover_raw(use_cache: bool = True) -> dict:
         cached = _load_cache()
         if cached is not None:
             return cached
+    opencode_ids, opencode_metadata = _discover_opencode_catalog()
     raw = {
-        "opencode": _discover_opencode(),
-        "agy": _discover_agy(),
-        "ollama": _discover_ollama(),
+        "runners": {
+            "opencode": opencode_ids,
+            "agy": _discover_agy(),
+            "ollama": _discover_ollama(),
+        },
+        "metadata": opencode_metadata,
     }
     _save_cache(raw)
     return raw
@@ -321,22 +491,33 @@ def discover_models(
     """Return normalized registry entries discovered from available runners plus configured overrides."""
     config = config or {}
     raw = raw_override if raw_override is not None else _discover_raw(use_cache=use_cache)
+    if isinstance(raw, dict) and "runners" in raw and isinstance(raw.get("runners"), dict):
+        runners = raw.get("runners") or {}
+        discovered_meta = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
+    else:
+        runners = raw if isinstance(raw, dict) else {}
+        discovered_meta = {}
     model_meta = config.get("models") if isinstance(config.get("models"), dict) else {}
 
     entries: dict[str, dict] = {}
-    for runner, ids in raw.items():
+    for runner, ids in runners.items():
         if not isinstance(ids, list):
             continue
         for model_id in ids:
             if not isinstance(model_id, str) or not model_id.strip():
                 continue
             model_id = model_id.strip()
-            meta = model_meta.get(model_id) if isinstance(model_meta.get(model_id), dict) else {}
+            merged_meta: dict = {}
+            if isinstance(discovered_meta.get(model_id), dict):
+                merged_meta.update(discovered_meta[model_id])
+            cfg_meta = _metadata_for(model_id, model_meta)
+            if cfg_meta:
+                merged_meta.update(cfg_meta)
             entry_runner = runner if runner in ("opencode", "agy", "ollama") else None
             entries[model_id] = build_entry(
                 model_id,
                 runner=entry_runner,
-                metadata=meta,
+                metadata=merged_meta,
                 source="discovered",
                 available=True,
             )
@@ -352,12 +533,21 @@ def discover_models(
     for model_id in sorted(configured_ids):
         if model_id in entries:
             continue
-        meta = model_meta.get(model_id) if isinstance(model_meta.get(model_id), dict) else {}
+        meta = _metadata_for(model_id, model_meta)
+        base_id, variant = split_variant(model_id)
+        base_entry = entries.get(base_id)
+        base_available = bool(base_entry and base_entry.get("available"))
+        if variant and base_available and base_entry is not None:
+            inherited_meta = {k: v for k, v in base_entry.items() if k in (
+                "name", "provider", "model", "cost", "context", "capabilities", "variants", "tool_call", "status", "runner"
+            )}
+            inherited_meta.update(meta)
+            meta = inherited_meta
         entries[model_id] = build_entry(
             model_id,
             metadata=meta,
             source="configured",
-            available=False,
+            available=bool(variant and base_available),
         )
     return sorted(entries.values(), key=lambda e: e["id"])
 
@@ -418,9 +608,18 @@ def resolve_candidates(
 
     rank = {tier: idx for idx, tier in enumerate(allow_tiers)}
     local_allowed = bool(policy.get("allow_local_llm")) or bool(config.get("allow_local_llm")) or os.getenv("AMASE_ALLOW_LOCAL_LLM", "").lower() in ("1", "true", "yes")
+    allowed_providers = {
+        str(p).strip().lower()
+        for p in (policy.get("allow_providers") or [])
+        if str(p).strip()
+    }
     pool = []
     for entry in entries:
         if not entry.get("available") or entry.get("source") != "discovered":
+            continue
+        if entry.get("tool_call") is False:
+            continue
+        if allowed_providers and str(entry.get("provider") or "").lower() not in allowed_providers:
             continue
         category = _entry_category(entry)
         if category == "local" and not local_allowed:
@@ -430,7 +629,13 @@ def resolve_candidates(
         if entry["id"] in explicit:
             continue
         pool.append(entry)
-    pool.sort(key=lambda e: (rank[_entry_category(e)], e["id"]))
+    def _pool_cost(entry: dict) -> float:
+        tin, tout = _numeric_cost(entry.get("cost"))
+        if tin is None and tout is None:
+            return float("inf")
+        return (tin or 0.0) + (tout or 0.0)
+
+    pool.sort(key=lambda e: (rank[_entry_category(e)], _pool_cost(e), e["id"]))
 
     resolved = list(explicit)
     for entry in pool:
@@ -460,13 +665,23 @@ def validate_models(config: dict, entries: list[dict] | None = None, *, use_cach
         warnings.append(
             "No models discovered from installed runners/providers; explicit persona_routing entries will be attempted as-is."
         )
+    entries_by_id = {e["id"]: e for e in entries}
     for model_id in sorted(configured):
-        if model_id not in discovered_available:
+        base_id, variant = split_variant(model_id)
+        if base_id not in discovered_available:
             warnings.append(f"Configured model '{model_id}' is not currently discovered/available.")
-        elif model_id in model_meta:
-            entry = next((e for e in entries if e["id"] == model_id), None)
-            if entry and entry.get("runner") not in ("opencode", "agy", "ollama", "http"):
-                warnings.append(f"Configured model '{model_id}' has unknown runner '{entry.get('runner')}'.")
+        else:
+            base_entry = entries_by_id.get(base_id) or {}
+            available_variants = [str(v) for v in base_entry.get("variants") or []]
+            if variant and available_variants and variant not in available_variants:
+                warnings.append(
+                    f"Configured model '{model_id}' uses unsupported variant '{variant}' "
+                    f"(available efforts: {', '.join(available_variants)})."
+                )
+            if model_id in model_meta:
+                entry = entries_by_id.get(model_id)
+                if entry and entry.get("runner") not in ("opencode", "agy", "ollama", "http"):
+                    warnings.append(f"Configured model '{model_id}' has unknown runner '{entry.get('runner')}'.")
 
     return warnings
 
@@ -474,8 +689,46 @@ def validate_models(config: dict, entries: list[dict] | None = None, *, use_cach
 def describe_model(model_id: str, config: dict | None = None) -> dict:
     config = config or {}
     model_meta = config.get("models") if isinstance(config.get("models"), dict) else {}
-    meta = model_meta.get(model_id) if isinstance(model_meta.get(model_id), dict) else {}
+    meta = _metadata_for(model_id, model_meta)
     return build_entry(model_id, metadata=meta, source="configured")
+
+
+def get_model_entry(model_id: str, config: dict | None = None, *, use_cache: bool = True) -> dict:
+    """Return the richest known registry entry for a model (discovered metadata + config overrides)."""
+    config = config or {}
+    base_id, _ = split_variant(model_id)
+    try:
+        entries = discover_models(config, use_cache=use_cache)
+        for entry in entries:
+            if entry["id"] == base_id:
+                return entry
+    except Exception:
+        pass
+    return describe_model(model_id, config)
+
+
+def estimate_cost_usd(
+    model_id: str,
+    tokens_in: int,
+    tokens_out: int,
+    config: dict | None = None,
+    *,
+    use_cache: bool = True,
+) -> float:
+    """Estimate USD cost using registry cost metadata (input/output per million tokens)."""
+    config = config or {}
+    model_meta = config.get("models") if isinstance(config.get("models"), dict) else {}
+    meta = _metadata_for(model_id, model_meta)
+    tin, tout = _numeric_cost(meta.get("cost"))
+    if tin is None or tout is None:
+        entry = get_model_entry(model_id, config, use_cache=use_cache)
+        tin, tout = _numeric_cost(entry.get("cost"))
+    if tin is None or tout is None:
+        return 0.0
+    try:
+        return round((float(tokens_in) * tin + float(tokens_out) * tout) / 1_000_000.0, 6)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def runner_for_model(model_id: str, config: dict | None = None) -> str:
@@ -496,6 +749,9 @@ def main(argv: list[str] | None = None) -> int:
     list_p = sub.add_parser("list", help="List discovered/configured models")
     list_p.add_argument("--json", action="store_true")
     list_p.add_argument("--refresh", action="store_true")
+    list_p.add_argument("--tier", choices=("free", "paid", "local", "unknown"), default="")
+    list_p.add_argument("--provider", default="")
+    list_p.add_argument("--role", default="")
 
     resolve_p = sub.add_parser("resolve", help="Resolve candidate model IDs for a role")
     resolve_p.add_argument("--role", required=True)
@@ -508,6 +764,12 @@ def main(argv: list[str] | None = None) -> int:
 
     validate_p = sub.add_parser("validate", help="Validate config model routing")
     validate_p.add_argument("--json", action="store_true")
+
+    cost_p = sub.add_parser("cost", help="Estimate USD cost for model token usage")
+    cost_p.add_argument("--model", required=True)
+    cost_p.add_argument("--tokens-in", type=int, default=0)
+    cost_p.add_argument("--tokens-out", type=int, default=0)
+    cost_p.add_argument("--json", action="store_true")
 
     args = parser.parse_args(argv)
     if not args.command:
@@ -524,6 +786,20 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "list":
         entries = discover_models(config, use_cache=not args.refresh)
+        if args.role:
+            candidates = resolve_candidates(args.role, config, entries=entries)
+            by_id = {e["id"]: e for e in entries}
+            ordered = []
+            for model_id in candidates:
+                ordered.append(by_id.get(model_id) or build_entry(model_id, source="configured", available=False))
+            entries = ordered
+        if args.tier:
+            if args.tier == "local":
+                entries = [e for e in entries if e.get("local")]
+            else:
+                entries = [e for e in entries if e.get("tier") == args.tier]
+        if args.provider:
+            entries = [e for e in entries if e.get("provider") == args.provider]
         if args.json:
             print(json.dumps(entries, indent=2))
         else:
@@ -533,7 +809,16 @@ def main(argv: list[str] | None = None) -> int:
                     flags.append("local")
                 if not entry["available"]:
                     flags.append("unavailable")
-                print(f"{entry['id']} [{', '.join(flags)}]")
+                details = []
+                if entry.get("variants"):
+                    details.append("efforts=" + "/".join(entry["variants"]))
+                tin, tout = _numeric_cost(entry.get("cost"))
+                if tin is not None and tout is not None:
+                    details.append(f"cost=${tin:g}/${tout:g}")
+                if entry.get("context"):
+                    details.append(f"ctx={entry['context']}")
+                suffix = f" {' '.join(details)}" if details else ""
+                print(f"{entry['id']} [{', '.join(flags)}]{suffix}")
         return 0
 
     if args.command == "resolve":
@@ -576,8 +861,19 @@ def main(argv: list[str] | None = None) -> int:
                 print("[PASS] Model routing configuration is valid.")
         return 1 if warnings else 0
 
+    if args.command == "cost":
+        cost_usd = estimate_cost_usd(args.model, args.tokens_in, args.tokens_out, config)
+        if args.json:
+            print(json.dumps({"model": args.model, "tokens_in": args.tokens_in, "tokens_out": args.tokens_out, "cost_usd": cost_usd}))
+        else:
+            print(f"{cost_usd:.6f}")
+        return 0
+
     return 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except BrokenPipeError:
+        sys.exit(0)

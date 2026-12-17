@@ -9,7 +9,11 @@
       "free"
     ],
     "allow_fallbacks": true,
-    "max_cost_per_task_usd": null
+    "max_cost_per_task_usd": null,
+    "allow_providers": [
+      "opencode-go",
+      "opencode"
+    ]
   },
   "models": {
     "opencode-go/deepseek-v4.1-flash": {

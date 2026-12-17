@@ -462,7 +462,12 @@ CURRENT_TIME="$(date +%s)"
 DURATION_SECONDS=$((CURRENT_TIME - META_START))
 COMMIT_HASH="$(git -C "$TARGET_REPO" rev-parse HEAD)"
 
-python3 "$ORCHESTRATOR_DIR/scripts/telemetry.py" "$TARGET_REPO" "$TASK_ID" "builder" "$META_MODEL" "$DURATION_SECONDS" "$TOKENS_IN" "$TOKENS_OUT" "$COMMIT_HASH" "0.00" "settled"
+COST_USD="0.000000"
+if [[ -f "$ORCHESTRATOR_DIR/scripts/model_registry.py" ]]; then
+  COST_USD=$(python3 "$ORCHESTRATOR_DIR/scripts/model_registry.py" --config "$TARGET_REPO/.amase/config.json" cost --model "$META_MODEL" --tokens-in "$TOKENS_IN" --tokens-out "$TOKENS_OUT" 2>/dev/null || echo "0.000000")
+fi
+[[ "$COST_USD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || COST_USD="0.000000"
+python3 "$ORCHESTRATOR_DIR/scripts/telemetry.py" "$TARGET_REPO" "$TASK_ID" "builder" "$META_MODEL" "$DURATION_SECONDS" "$TOKENS_IN" "$TOKENS_OUT" "$COMMIT_HASH" "$COST_USD" "settled"
 echo "[+] Telemetry recorded."
 
 # Record successful task completion to flight recorder (~/.amase/retrospectives.jsonl)

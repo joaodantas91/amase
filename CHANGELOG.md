@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-17
+### Added
+- Provider-/runner-agnostic model registry (`scripts/model_registry.py`) discovering models and metadata from OpenCode (`/api/model` + `models`), agy, and Ollama.
+- Model metadata overlay for runner, provider, tier, cost, context, capabilities, and effort variants.
+- Routing policy schema v3 (`routing.prefer`, `routing.allow_tiers`, `routing.allow_fallbacks`, `routing.max_cost_per_task_usd`, `models`, `persona_routing`).
+- OpenCode model effort selection via `provider/model#effort` (for example `opencode-go/deepseek-v4.1-flash#high`), validated against discovered variants.
+- `amase models` listing/filtering (`--tier`, `--provider`, `--role`, `--json`, `--refresh`) with cost/context/efforts.
+- USD cost estimation from registry pricing in settlement telemetry and `amase stats`.
+
+### Changed
+- BREAKING: config schema v3 replaces v2 `model_tier`; v2 configs now fail hard with backup/init guidance instead of auto-migrating.
+- Worker dispatch, persona runners, and parallel dispatcher resolve models through registry + routing policy; no hardcoded model fleets, `agy`-only Pro tier, or personal paths.
+- Quota cooldowns are model-level by default; provider-wide cooldowns require explicit opt-in.
+- `fleet.yaml` aliases remain supported as an optional provider catalog; legacy free-model fallback uses registry discovery.
+
+### Removed
+- v2 config compatibility, hardcoded `FREE_MODELS`/`PROVIDER_SHARDS`/`PRO_MODELS` lists, and Antigravity-only Pro defaults.
+
 ## [3.10.1] - 2026-12-17
 ### Fixed
 - fix(TASK-171): use absolute path for RUNNER_SCRIPT in dispatch-worker.sh

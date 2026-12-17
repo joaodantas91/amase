@@ -8,7 +8,8 @@ A unified CLI for orchestrating autonomous AI fleets with isolated Git worktrees
 
 - **Isolated worktree execution**: Each task runs on an isolated branch/worktree (`.worktrees/<TASK-ID>`), never polluting `main`.
 - **Pre-commit sandboxing**: Executable hooks block forbidden files (`package.json`, `.amase/scope.md`) and patterns (`as any`, `@ts-ignore`).
-- **Provider- and runner-agnostic models**: `scripts/model_registry.py` discovers available models from installed runners (OpenCode, agy, local Ollama), overlays your declared metadata, and resolves per-persona candidates from an explicit routing policy. No provider is hardcoded as "pro" and no single runner is required.
+- **Provider- and runner-agnostic models**: `scripts/model_registry.py` discovers available models + metadata from installed runners (OpenCode API/CLI, agy, local Ollama), overlays your declared overrides, and resolves per-persona candidates from an explicit routing policy. No provider is hardcoded as "pro" and no single runner is required.
+- **Free/paid awareness and efforts**: model cost metadata classifies free vs paid, paid fallbacks sort cheapest-first, and OpenCode effort variants (`provider/model#effort`) are validated and listed.
 - **Explicit routing policy**: Choose `free`, `local`, `paid`, or `balanced` preferences, allowed tiers, fallback behavior, cost limits, and per-role model lists in `.amase/config.json`.
 - **Token-diet governance**: Strict scope boundaries via `.amase/scope.md`, local AST symbol extraction (`scripts/outline-ast.py`), and 0-token host offloading.
 - **Automatic settlement & release**: Test gate → diff audit → merge → backlog update → worktree prune → SemVer release.
@@ -21,6 +22,8 @@ A unified CLI for orchestrating autonomous AI fleets with isolated Git worktrees
 ```bash
 amase init ./my-project                     # 1. Scaffold .amase/ governance (schema v3) & AGENTS.md
 amase models ./my-project                   # 2. Inspect discovered/configured models
+amase models ./my-project --role builder    #    See resolved order for a persona
+amase models ./my-project --provider opencode-go --tier paid
 amase config --set-prefer paid              # 3. Select a routing policy (optional)
 amase doctor --heal                         # 4. Verify environment and model routing
 amase task "Implement settings toggle"      # 5. Decompose objective into BACKLOG.md
@@ -40,7 +43,7 @@ amase ./my-project                          # 6. Run the autonomous loop
 | `amase status [dir]` | Show unified project, backlog, worktree, and routed model status |
 | `amase init [dir]` | Scaffold `.amase/` (`scope.md`, `discovery.md`, `config.json`, `test-gate.sh`) and `AGENTS.md` |
 | `amase doctor [dir] [--heal]` | Check Git, Python, runner CLIs, API keys, governance, and model routing; `--heal` repairs missing v3 files |
-| `amase models [dir] [options]` | List discovered/configured models with runner, tier, source and availability (`--json`, `--refresh`) |
+| `amase models [dir] [options]` | List/filter models with runner, tier, source, cost, context, and efforts (`--tier`, `--provider`, `--role`, `--json`, `--refresh`) |
 | `amase task [--dry-run] <goal>` | Decompose objective via Project Manager into `BACKLOG.md` |
 | `amase reorder [dir] [--dry-run]` | Reorder active `BACKLOG.md` tasks by priority and dependencies |
 | `amase research [options] [query]` | Run read-only Researcher brief (`<2KB`) on codebase & dependencies |
@@ -80,6 +83,7 @@ amase ./my-project                          # 6. Run the autonomous loop
 | `--set-prefer <free\|local\|paid\|balanced>` | Set routing preference and its default allowed tier order |
 | `--set-allow-tiers <free,local,paid,unknown>` | Restrict auto-fallback tiers explicitly |
 | `--set-max-cost <usd\|null>` | Set optional per-task cost ceiling metadata |
+| `--set-allow-providers <comma>` | Restrict auto-fallback discovery to provider IDs |
 | `--set-role-models <role> <comma-separated-ids>` | Set explicit ordered model list for a persona role |
 | `--validate` | Validate configured models against live discovery |
 | `--discovery` | Show discovery enabled status |
@@ -124,6 +128,7 @@ Schema v3 is required. Existing v2 configs fail hard with backup/migration guida
   "routing": {
     "prefer": "paid",
     "allow_tiers": ["paid", "free", "local"],
+    "allow_providers": ["opencode-go", "opencode"],
     "allow_fallbacks": true,
     "max_cost_per_task_usd": null
   },
@@ -133,11 +138,12 @@ Schema v3 is required. Existing v2 configs fail hard with backup/migration guida
       "provider": "opencode-go",
       "tier": "paid",
       "cost": { "input": 0.15, "output": 0.60 },
-      "capabilities": ["coding", "tools"]
+      "capabilities": ["coding", "tools"],
+      "variants": ["low", "high", "max"]
     }
   },
   "persona_routing": {
-    "builder": ["opencode-go/deepseek-v4.1-flash"],
+    "builder": ["opencode-go/deepseek-v4.1-flash#high"],
     "pm": ["opencode-go/deepseek-v4.1-flash"],
     "scout": ["opencode-go/deepseek-v4.1-flash"],
     "sentinel": ["opencode-go/deepseek-v4.1-flash"],
@@ -153,10 +159,33 @@ Schema v3 is required. Existing v2 configs fail hard with backup/migration guida
 - `schema_version`: must be `3`; older schemas abort with backup instructions.
 - `routing.prefer`: `free`, `local`, `paid`, or `balanced`; sets default tier order for auto-fallback.
 - `routing.allow_tiers`: optional explicit tier allow/order list (`free`, `local`, `paid`, `unknown`).
+- `routing.allow_providers`: optional provider allowlist for auto-fallback discovery (explicit persona entries are unaffected).
 - `routing.allow_fallbacks`: append policy-allowed discovered models after explicit persona lists.
-- `models`: optional metadata overrides (runner, provider, tier, cost, capabilities, local) per model ID.
+- `models`: optional metadata overrides (runner, provider, tier, cost, capabilities, context, variants/efforts, local) per model ID.
+- Model IDs may include an effort variant: `provider/model#effort` (e.g. `opencode-go/deepseek-v4.1-flash#high`, `#low`, `#medium`, `#xhigh`, `#max`; exact options depend on the model). Effort variants are validated against discovered metadata.
 - `persona_routing`: explicit ordered candidate model IDs per persona role; explicit entries always run first.
 - Discovery adapters scan available runners/services: OpenCode (`opencode models`), agy (`agy models`), Ollama (`/api/tags`), plus configured metadata.
+
+### How Pro/Free and Efforts Are Selected
+
+1. **Explicit first:** `persona_routing[role]` entries run in order; entries may include `#effort`.
+2. **Policy fallbacks:** if `routing.allow_fallbacks` is true, available discovered models from `routing.allow_tiers` are appended. `routing.prefer` picks the default tier order (`free`, `local`, `paid`, `balanced`); `--pro` overrides to `paid` for one run.
+3. **Free vs paid:** explicit metadata `tier` wins; otherwise zero input/output cost metadata or `-free` IDs are free, positive cost metadata is paid. Paid fallbacks are sorted by lowest `input + output` cost first. Discovered non-tool models (e.g. guards/extractors) are skipped unless explicitly configured.
+4. **Local models:** Ollama models require opt-in via `allow_local_llm: true` in config or `AMASE_ALLOW_LOCAL_LLM=1`. Use `routing.allow_providers` to keep auto-fallback inside chosen providers (e.g. `opencode-go`, `opencode`).
+5. **Inspect choices:** `amase models --role builder` shows expansion order; `amase models --provider opencode-go --tier paid` shows efforts and costs; `amase models --provider opencode --tier free` shows free OpenCode models.
+
+Examples:
+```bash
+# Standard paid model with explicit effort, free fallback allowed
+amase config --set-role-models builder opencode-go/deepseek-v4.1-flash#high,opencode/deepseek-v4.1-flash-free
+# Cheap-first paid fallback pool, then free
+amase config --set-prefer paid
+amase config --set-allow-tiers paid,free
+# Force free-only routing for a run (no paid fallback)
+amase config --set-prefer free
+```
+
+Settlement records estimated USD cost from model pricing metadata (0 when unknown); `amase stats` backfills/display costs per task and role.
 
 ---
 

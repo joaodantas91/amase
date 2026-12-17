@@ -122,6 +122,226 @@ class TestModelRegistryEntries(unittest.TestCase):
         self.assertEqual(model_registry.runner_for_model("opencode-go/deepseek-v4.1-flash", config), "opencode")
 
 
+class TestModelVariantsAndMetadata(unittest.TestCase):
+    def test_variant_reference_and_default_availability(self):
+        config = {
+            "schema_version": 3,
+            "routing": {"prefer": "paid", "allow_fallbacks": False},
+            "persona_routing": {"builder": ["opencode-go/deepseek-v4.1-flash#high"]},
+            "models": {"opencode-go/deepseek-v4.1-flash": {"tier": "paid"}},
+        }
+        entries = model_registry.discover_models(
+            config,
+            raw_override={
+                "runners": {"opencode": ["opencode-go/deepseek-v4.1-flash"], "agy": [], "ollama": []},
+                "metadata": {
+                    "opencode-go/deepseek-v4.1-flash": {
+                        "name": "DeepSeek V4.1 Flash 1214",
+                        "variants": ["low", "high", "max"],
+                        "cost": {"input": 0.15, "output": 0.6},
+                        "context": 1000000,
+                        "capabilities": ["tools", "reasoning"],
+                    }
+                },
+            },
+        )
+        by_id = {e["id"]: e for e in entries}
+        base = by_id["opencode-go/deepseek-v4.1-flash"]
+        self.assertEqual(base["tier"], "paid")
+        self.assertEqual(base["variants"], ["low", "high", "max"])
+        self.assertEqual(base["context"], 1000000)
+        variant = by_id["opencode-go/deepseek-v4.1-flash#high"]
+        self.assertEqual(variant["base_id"], "opencode-go/deepseek-v4.1-flash")
+        self.assertEqual(variant["variant"], "high")
+        self.assertTrue(variant["available"])
+        self.assertEqual(model_registry.runner_for_model("opencode-go/deepseek-v4.1-flash#high", config), "opencode")
+        self.assertEqual(model_registry.resolve_candidates("builder", config, entries=entries), ["opencode-go/deepseek-v4.1-flash#high"])
+
+    def test_cost_derived_tier_classification(self):
+        zero = model_registry.build_entry("opencode-go/beam-contributor", metadata={"cost": {"input": 0, "output": 0}})
+        self.assertEqual(zero["tier"], "free")
+        paid = model_registry.build_entry("opencode-go/deepseek-v4.1-flash", metadata={"cost": {"input": 0.15, "output": 0.6}})
+        self.assertEqual(paid["tier"], "paid")
+        # Explicit metadata tier still wins over cost inference
+        override = model_registry.build_entry(
+            "custom/model", metadata={"tier": "free", "cost": {"input": 1, "output": 2}}
+        )
+        self.assertEqual(override["tier"], "free")
+
+    def test_validate_rejects_unsupported_variant(self):
+        config = {
+            "schema_version": 3,
+            "persona_routing": {"builder": ["opencode-go/deepseek-v4.1-flash#extreme"]},
+        }
+        entries = model_registry.discover_models(
+            config,
+            raw_override={
+                "runners": {"opencode": ["opencode-go/deepseek-v4.1-flash"], "agy": [], "ollama": []},
+                "metadata": {
+                    "opencode-go/deepseek-v4.1-flash": {
+                        "variants": ["low", "high", "max"],
+                        "cost": {"input": 0.15, "output": 0.6},
+                    }
+                },
+            },
+        )
+        warnings = model_registry.validate_models(config, entries)
+        self.assertTrue(any("unsupported variant 'extreme'" in w for w in warnings))
+
+    def test_extract_opencode_metadata_from_api_row(self):
+        row = {
+            "id": "deepseek-v4.1-flash",
+            "modelID": "deepseek-v4.1-flash",
+            "providerID": "opencode-go",
+            "type": "chat",
+            "name": "DeepSeek V4.1 Flash 1214",
+            "enabled": True,
+            "capabilities": {"tools": True, "input": ["text", "image"], "output": ["text"]},
+            "variants": [{"id": "low"}, {"id": "high"}, {"id": "max"}],
+            "cost": [{"input": 0.15, "output": 0.6, "cache": {"read": 0.003, "write": 0}}],
+            "limit": {"context": 1000000, "output": 384000},
+            "status": "active",
+        }
+        parsed = model_registry._extract_opencode_metadata(row)
+        self.assertIsNotNone(parsed)
+        model_id, meta = parsed
+        self.assertEqual(model_id, "opencode-go/deepseek-v4.1-flash")
+        self.assertEqual(meta["variants"], ["low", "high", "max"])
+        self.assertEqual(meta["cost"]["input"], 0.15)
+        self.assertEqual(meta["context"], 1000000)
+        self.assertIn("tools", meta["capabilities"])
+        self.assertIn("vision", meta["capabilities"])
+        self.assertIn("reasoning", meta["capabilities"])
+
+    def test_paid_fallbacks_sort_by_cost(self):
+        config = {
+            "schema_version": 3,
+            "routing": {"prefer": "paid", "allow_tiers": ["paid"], "allow_fallbacks": True},
+        }
+        entries = model_registry.discover_models(
+            config,
+            raw_override={
+                "runners": {
+                    "opencode": [
+                        "opencode-go/gemini-4-argon",
+                        "opencode-go/deepseek-v4.1-flash",
+                        "opencode-go/claude-haiku-5-5",
+                    ],
+                    "agy": [],
+                    "ollama": [],
+                },
+                "metadata": {
+                    "opencode-go/gemini-4-argon": {"cost": {"input": 4, "output": 20}},
+                    "opencode-go/deepseek-v4.1-flash": {"cost": {"input": 0.15, "output": 0.6}},
+                    "opencode-go/claude-haiku-5-5": {"cost": {"input": 0.1, "output": 0.5}},
+                },
+            },
+        )
+        candidates = model_registry.resolve_candidates("builder", config, entries=entries)
+        self.assertEqual(
+            candidates,
+            [
+                "opencode-go/claude-haiku-5-5",
+                "opencode-go/deepseek-v4.1-flash",
+                "opencode-go/gemini-4-argon",
+            ],
+        )
+
+    def test_estimate_cost_and_cli_filters(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os.makedirs(os.path.join(tmpdir, ".amase"), exist_ok=True)
+            cfg_path = os.path.join(tmpdir, ".amase", "config.json")
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "schema_version": 3,
+                        "routing": {"prefer": "paid"},
+                        "models": {
+                            "opencode-go/deepseek-v4.1-flash": {
+                                "tier": "paid",
+                                "cost": {"input": 0.15, "output": 0.6},
+                                "variants": ["low", "high", "max"],
+                            }
+                        },
+                    },
+                    f,
+                )
+            cache_file = os.path.join(tmpdir, "cache.json")
+            with open(cache_file, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "version": 2,
+                        "expires_at": 9999999999,
+                        "runners": {"opencode": ["opencode-go/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"], "agy": [], "ollama": []},
+                        "metadata": {},
+                    },
+                    f,
+                )
+            with patch.dict(os.environ, {"AMASE_MODEL_CACHE_FILE": cache_file}):
+                cost = model_registry.estimate_cost_usd("opencode-go/deepseek-v4.1-flash#high", 1_000_000, 500_000, {"models": {"opencode-go/deepseek-v4.1-flash": {"cost": {"input": 0.15, "output": 0.6}}}})
+                self.assertAlmostEqual(cost, 0.45)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    rc = model_registry.main(["--repo", tmpdir, "list", "--tier", "free"])
+                self.assertEqual(rc, 0)
+                self.assertIn("opencode/deepseek-v4.1-flash-free", out.getvalue())
+                self.assertNotIn("opencode-go/deepseek-v4.1-flash [", out.getvalue())
+                out_paid = io.StringIO()
+                with contextlib.redirect_stdout(out_paid):
+                    rc_paid = model_registry.main(["--repo", tmpdir, "list", "--provider", "opencode-go"])
+                self.assertEqual(rc_paid, 0)
+                self.assertIn("efforts=low/high/max", out_paid.getvalue())
+                self.assertIn("cost=$0.15/$0.6", out_paid.getvalue())
+
+
+class TestPolicyFilters(unittest.TestCase):
+    def test_allow_providers_and_non_tool_filter(self):
+        config = {
+            "schema_version": 3,
+            "routing": {
+                "prefer": "paid",
+                "allow_tiers": ["paid"],
+                "allow_providers": ["opencode-go"],
+                "allow_fallbacks": True,
+            },
+        }
+        entries = model_registry.discover_models(
+            config,
+            raw_override={
+                "runners": {
+                    "opencode": [
+                        "opencode-go/deepseek-v4.1-flash",
+                        "openrouter/scaledown/extract",
+                        "openrouter/cheap/model",
+                    ],
+                    "agy": [],
+                    "ollama": [],
+                },
+                "metadata": {
+                    "opencode-go/deepseek-v4.1-flash": {"cost": {"input": 0.15, "output": 0.6}, "tool_call": True},
+                    "openrouter/scaledown/extract": {"cost": {"input": 0.04, "output": 0}, "tool_call": False},
+                    "openrouter/cheap/model": {"cost": {"input": 0.01, "output": 0.01}, "tool_call": True},
+                },
+            },
+        )
+        candidates = model_registry.resolve_candidates("builder", config, entries=entries)
+        self.assertEqual(candidates, ["opencode-go/deepseek-v4.1-flash"])
+
+    def test_non_tool_models_excluded_from_auto_pool(self):
+        config = {"schema_version": 3, "routing": {"prefer": "paid", "allow_tiers": ["paid"], "allow_fallbacks": True}}
+        entries = model_registry.discover_models(
+            config,
+            raw_override={
+                "runners": {"opencode": ["openrouter/extract", "openrouter/coder"], "agy": [], "ollama": []},
+                "metadata": {
+                    "openrouter/extract": {"cost": {"input": 0.01, "output": 0}, "tool_call": False},
+                    "openrouter/coder": {"cost": {"input": 0.1, "output": 0.2}, "tool_call": True},
+                },
+            },
+        )
+        self.assertEqual(model_registry.resolve_candidates("builder", config, entries=entries), ["openrouter/coder"])
+
+
 class TestModelRoutingPolicy(unittest.TestCase):
     def test_explicit_candidates_respect_allow_fallbacks_false(self):
         config = {
