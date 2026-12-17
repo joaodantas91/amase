@@ -195,6 +195,9 @@ fi
 PREV_FAIL_ERROR=""
 MODEL_ATTEMPT=0
 
+# Real provider quota errors only; a generic error event must NOT poison the quota cache
+QUOTA_PATTERN='Free usage limit reached|rate_limit_exceeded|insufficient_quota|exceeded your current quota|quota exceeded|HTTP 429'
+
 for MODEL in "${MODELS[@]}"; do
 
   # Check cross-worker persistent quota cooldown cache
@@ -286,7 +289,6 @@ for MODEL in "${MODELS[@]}"; do
   SUB_ELAPSED=0
   while kill -0 "$WORKER_PID" 2>/dev/null; do
     QUOTA_HIT=0
-    QUOTA_PATTERN='Free usage limit reached|rate_limit_exceeded|insufficient_quota|exceeded your current quota|quota exceeded|HTTP 429'
     if [[ -f "$LOG_FILE" ]] && [[ "$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)" -gt "$INIT_LOG_OFFSET" ]] && tail -c +$((INIT_LOG_OFFSET + 1)) "$LOG_FILE" 2>/dev/null | grep -qE "$QUOTA_PATTERN"; then
       QUOTA_HIT=1
     elif [[ "$RUNNER_KIND" != agy && -f "$GLOBAL_OP_LOG" ]]; then
@@ -437,7 +439,7 @@ for MODEL in "${MODELS[@]}"; do
     fi
   fi
 
-  if grep -qiE 'rate_limit_exceeded|insufficient_quota|exceeded your current quota|quota exceeded|"event":"error"' "$LOG_FILE" 2>/dev/null; then
+  if grep -qiE "$QUOTA_PATTERN" "$LOG_FILE" 2>/dev/null; then
     if [[ -f "$ORCHESTRATOR_DIR/scripts/quota_manager.py" ]]; then
       python3 "$ORCHESTRATOR_DIR/scripts/quota_manager.py" --record "$MODEL" --reason "rate_limit_exceeded" 2>/dev/null || true
     fi

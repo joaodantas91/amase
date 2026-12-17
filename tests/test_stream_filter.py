@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -246,7 +247,18 @@ class TestStreamFilter(unittest.TestCase):
         self.assertIn('STALL_SECONDS" -ge "$STALL_TIMEOUT_SECONDS"', dispatch_src)
         self.assertNotIn('STALL_SECONDS" -ge 150', dispatch_src)
         self.assertIn("QUOTA_PATTERN='Free usage limit reached|rate_limit_exceeded", dispatch_src)
-        self.assertIn('"event":"error"', dispatch_src)
+        self.assertIn('grep -qiE "$QUOTA_PATTERN"', dispatch_src)
+        self.assertNotIn('"event":"error"', dispatch_src)
+
+        match = re.search(r"^QUOTA_PATTERN='(.+)'$", dispatch_src, re.MULTILINE)
+        self.assertIsNotNone(match)
+        quota_re = re.compile(match.group(1), re.IGNORECASE)
+        generic_error = json.dumps({"event": "error", "error": {"message": "Connection reset by peer"}})
+        self.assertIsNone(quota_re.search(generic_error))
+        self.assertIsNotNone(quota_re.search("rate_limit_exceeded: Too Many Requests"))
+        self.assertIsNotNone(quota_re.search("Error: HTTP 429 Too Many Requests"))
+        self.assertIsNotNone(quota_re.search("insufficient_quota: You exceeded your current quota"))
+        self.assertIsNotNone(quota_re.search("Free usage limit reached"))
 
     def test_dispatch_worker_records_attempt_outcomes_and_uses_longer_timeouts(self):
         dispatch_path = os.path.join(SCRIPTS_DIR, "dispatch-worker.sh")
