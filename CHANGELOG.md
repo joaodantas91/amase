@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(TASK-175): completed by opencode-go/deepseek-v4.1-flash#high
 - feat(TASK-173): completed by opencode-go/glm-5.3-flash#high
 - feat(TASK-174): completed by opencode-go/deepseek-v4.1-flash#high
+- feat(TASK-176): completed by opencode-go/deepseek-v4.1-flash#high
 
 ## [4.0.1] - 2026-12-17
 ### Fixed
