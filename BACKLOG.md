@@ -1,16 +1,13 @@
-- [ ] **TASK-193: Report schema v3 in init-project.sh heal and init status messages**
-  - **Goal:** Update the stale `(schema v2)` summary output in `scripts/init-project.sh` to report `(schema v3)` so CLI status matches the config written by the v3 builder, and assert the output in tests. (`Priority`: `P2`, `Confidence`: `HIGH`, `Evidence`: `scripts/init-project.sh:279`, `scripts/init-project.sh:281`, `scripts/init-project.sh:21`)
-  - **Files:** `scripts/init-project.sh`, `tests/test_cli_wiring.py`
-  - **Criteria:** `bash -n scripts/init-project.sh && python3 -m unittest tests.test_cli_wiring && .amase/test-gate.sh` exits 0.
-
 - [ ] **TASK-194: Add regression tests for detect-terminal.sh terminal selection precedence**
   - **Goal:** Add deterministic unit tests covering `detect_terminal_cmd` precedence (`AMASE_TERMINAL` > `TERMINAL` > kitty/wezterm sockets > `DISPLAY` candidate loop > tmux fallback) using stubbed `PATH` binaries and env isolation. (`Priority`: `P2`, `Confidence`: `HIGH`, `Evidence`: `scripts/detect-terminal.sh:8`, `scripts/detect-terminal.sh:12`, `scripts/detect-terminal.sh:29`, `scripts/detect-terminal.sh:33`, `scripts/dispatch-worker.sh:84`)
   - **Files:** `scripts/detect-terminal.sh`, `tests/test_detect_terminal.py`
   - **Criteria:** `bash -n scripts/detect-terminal.sh && python3 -m unittest tests.test_detect_terminal && .amase/test-gate.sh` exits 0.
+
 - [ ] **TASK-195: Add unit tests for ui_network_audit.py report helpers**
   - **Goal:** Add deterministic unit tests for `create_empty_report`, `record_failed_request` default status text, `record_broken_image`, `record_console_error`, and `update_report_summary` status transitions (`PASS`/`FAIL` and counts), plus a mocked `audit_url_headless` non-Playwright path if feasible. (`Priority`: `P2`, `Confidence`: `HIGH`, `Evidence`: `scripts/ui_network_audit.py:21`, `scripts/ui_network_audit.py:38`, `scripts/ui_network_audit.py:50`, `scripts/ui_network_audit.py:60`, `scripts/ui_network_audit.py:71`, `scripts/ui_network_audit.py:84`)
   - **Files:** `scripts/ui_network_audit.py`, `tests/test_ui_network_audit.py`
   - **Criteria:** `python3 -m unittest tests.test_ui_network_audit && .amase/test-gate.sh` exits 0.
+
 - [ ] **TASK-ENG-9F6C59DA: Resolve FLEET_EXHAUSTED in dispatch-worker.sh**
   - **Goal:** Fix engine limitation (FLEET_EXHAUSTED) observed in project 'TASK-998': All worker fleet models failed without producing a valid git commit for TASK-998
   - **Files:** scripts/dispatch-worker.sh

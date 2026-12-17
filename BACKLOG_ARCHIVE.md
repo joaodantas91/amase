@@ -935,3 +935,8 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
   - **Goal:** Replace the embedded hook in `scripts/test-wiring.sh` with the hardened added-line type-bypass and Red Zone (including `.env*` and deletions) logic used by dispatch/run-task and remove the stray heredoc `exit 0` so `chmod +x` and simulator verification steps actually run. (`Priority`: `P1`, `Confidence`: `HIGH`, `Evidence`: `scripts/test-wiring.sh:106`, `scripts/test-wiring.sh:116`, `scripts/test-wiring.sh:119`, `scripts/test-wiring.sh:127`, `scripts/dispatch-worker.sh:214`)
   - **Files:** `scripts/test-wiring.sh`, `tests/test_precommit_hook.py`
   - **Criteria:** `bash -n scripts/test-wiring.sh && python3 -m unittest tests.test_precommit_hook && .amase/test-gate.sh` exits 0.
+
+- [x] **TASK-193: Report schema v3 in init-project.sh heal and init status messages**
+  - **Goal:** Update the stale `(schema v2)` summary output in `scripts/init-project.sh` to report `(schema v3)` so CLI status matches the config written by the v3 builder, and assert the output in tests. (`Priority`: `P2`, `Confidence`: `HIGH`, `Evidence`: `scripts/init-project.sh:279`, `scripts/init-project.sh:281`, `scripts/init-project.sh:21`)
+  - **Files:** `scripts/init-project.sh`, `tests/test_cli_wiring.py`
+  - **Criteria:** `bash -n scripts/init-project.sh && python3 -m unittest tests.test_cli_wiring && .amase/test-gate.sh` exits 0.
