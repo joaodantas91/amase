@@ -835,3 +835,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Remove the autonomous lookahead pipeline in amase that appends Scout sanitize output directly to BACKLOG.md so speculative findings reach the backlog only through explicit reviewed amase scout --apply queuing.
   - **Files:** amase, tests/test_amase_cli.py
   - **Criteria:** bash -n amase && python3 -m unittest tests.test_amase_cli tests.test_scout
+
+- [x] **TASK-176: Resolve FLEET_EXHAUSTED Stale-Log Failover Cascade in dispatch-worker.sh**
+  - **Goal:** Scope the quota/SQLite sub-watchdog greps in the generated worker runner to `LOG_FILE` bytes appended since the current model started (per-model offset, mirroring the global-log offset) so a previous model's quota error cannot instantly kill every subsequent fleet model and spuriously record `FLEET_EXHAUSTED` (`Priority`: `P1`, `Confidence`: `HIGH`, `Evidence`: `scripts/dispatch-worker.sh:258`)
+  - **Files:** scripts/dispatch-worker.sh, tests/test_dispatch_failover.py
+  - **Criteria:** `bash -n scripts/dispatch-worker.sh && python3 -m unittest tests.test_dispatch_failover && .amase/test-gate.sh` exits 0, with tests proving a pre-seeded quota line does not trigger failover but a newly appended one does
