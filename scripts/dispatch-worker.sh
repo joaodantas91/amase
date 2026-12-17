@@ -20,6 +20,18 @@ fi
 ORCHESTRATOR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OPENCODE_BIN="${OPENCODE_BIN:-$(command -v opencode || echo "$HOME/.bun/bin/opencode")}"
 AGY_BIN="${AGY_BIN:-$(command -v agy || echo "$HOME/.local/bin/agy")}"
+OPENCODE_TIMEOUT_SECONDS="${AMASE_OPENCODE_TIMEOUT_SECONDS:-600}"
+STALL_TIMEOUT_SECONDS="${AMASE_WORKER_STALL_SECONDS:-300}"
+if [[ ! "$OPENCODE_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "[!] Invalid AMASE_OPENCODE_TIMEOUT_SECONDS='$OPENCODE_TIMEOUT_SECONDS'; using 600."
+  OPENCODE_TIMEOUT_SECONDS=600
+fi
+if [[ ! "$STALL_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "[!] Invalid AMASE_WORKER_STALL_SECONDS='$STALL_TIMEOUT_SECONDS'; using 300."
+  STALL_TIMEOUT_SECONDS=300
+fi
+export AMASE_OPENCODE_TIMEOUT_SECONDS="$OPENCODE_TIMEOUT_SECONDS"
+export AMASE_WORKER_STALL_SECONDS="$STALL_TIMEOUT_SECONDS"
 
 # Universal Terminal Discovery (supports any Linux desktop environment)
 # shellcheck source=scripts/detect-terminal.sh
@@ -165,6 +177,8 @@ INIT_COMMIT="$5"
 ORCHESTRATOR_DIR="$6"
 shift 6
 MODELS=("$@")
+OPENCODE_TIMEOUT_SECONDS="${AMASE_OPENCODE_TIMEOUT_SECONDS:-600}"
+STALL_REASON_FILE="$WORKTREE/.amase-model-stop-reason"
 
 cd "$WORKTREE"
 tty > "$WORKTREE/.amase-tty" 2>/dev/null || true
@@ -179,6 +193,7 @@ if [[ -f "$WORKTREE/.amase-task-header.txt" ]]; then
 fi
 
 PREV_FAIL_ERROR=""
+MODEL_ATTEMPT=0
 
 for MODEL in "${MODELS[@]}"; do
 
@@ -225,24 +240,37 @@ for MODEL in "${MODELS[@]}"; do
     RUNNER_KIND=$(python3 "$ORCHESTRATOR_DIR/scripts/model_registry.py" --config "$RUNNER_CONFIG" runner --model "$MODEL" 2>/dev/null || echo "opencode")
   fi
   if [[ "$RUNNER_KIND" == "agy" ]]; then
+    RUNNER_TIMEOUT_SECONDS=240
+  else
+    RUNNER_TIMEOUT_SECONDS="$OPENCODE_TIMEOUT_SECONDS"
+  fi
+  MODEL_ATTEMPT=$((MODEL_ATTEMPT + 1))
+  ATTEMPT_LOG_DIR="$ORCHESTRATOR_DIR/.amase/model-attempts/$(basename "$WORKTREE")"
+  mkdir -p "$ATTEMPT_LOG_DIR"
+  MODEL_LOG="$ATTEMPT_LOG_DIR/attempt-$(date +%s%N)-$(printf '%02d' "$MODEL_ATTEMPT").log"
+  MODEL_STARTED_EPOCH=$(date +%s)
+  printf '[model-attempt start] model=%s runner=%s limit_seconds=%s started_at=%s log=%s\n' \
+    "$MODEL" "$RUNNER_KIND" "$RUNNER_TIMEOUT_SECONDS" "$(date -Is)" "$MODEL_LOG" | tee -a "$LOG_FILE" "$MODEL_LOG"
+  ATTEMPT_STOP_REASON=""
+  if [[ "$RUNNER_KIND" == "agy" ]]; then
     AGY_MODEL="${MODEL#agy/}"
     AGY_CMD="${AGY_BIN:-$HOME/.local/bin/agy}"
     AGY_ARGS=(-p "$PROMPT" --model "$AGY_MODEL" --mode auto --dangerously-skip-permissions --disable-slash-commands --output-format stream-json --add-dir "$WORKTREE")
     if command -v stdbuf >/dev/null 2>&1; then
-      AGY_RUN=(timeout --kill-after=5s 240s stdbuf -oL -eL "$AGY_CMD" "${AGY_ARGS[@]}")
+      AGY_RUN=(timeout --kill-after=5s "${RUNNER_TIMEOUT_SECONDS}s" stdbuf -oL -eL "$AGY_CMD" "${AGY_ARGS[@]}")
     else
-      AGY_RUN=(timeout --kill-after=5s 240s "$AGY_CMD" "${AGY_ARGS[@]}")
+      AGY_RUN=(timeout --kill-after=5s "${RUNNER_TIMEOUT_SECONDS}s" "$AGY_CMD" "${AGY_ARGS[@]}")
     fi
     if [[ -f "$ORCHESTRATOR_DIR/scripts/stream_filter.py" ]]; then
-      "${AGY_RUN[@]}" 2>&1 | python3 -u "$ORCHESTRATOR_DIR/scripts/stream_filter.py" "$LOG_FILE" &
+      "${AGY_RUN[@]}" 2>&1 | tee -a "$MODEL_LOG" | python3 -u "$ORCHESTRATOR_DIR/scripts/stream_filter.py" "$LOG_FILE" &
     else
-      "${AGY_RUN[@]}" 2>&1 | tee -a "$LOG_FILE" &
+      "${AGY_RUN[@]}" 2>&1 | tee -a "$LOG_FILE" "$MODEL_LOG" &
     fi
   elif [[ "$RUNNER_KIND" == "opencode" ]]; then
     if command -v stdbuf >/dev/null 2>&1; then
-      timeout --kill-after=5s 120s stdbuf -oL -eL "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" &
+      timeout --kill-after=5s "${RUNNER_TIMEOUT_SECONDS}s" stdbuf -oL -eL "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" "$MODEL_LOG" &
     else
-      timeout --kill-after=5s 120s "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" &
+      timeout --kill-after=5s "${RUNNER_TIMEOUT_SECONDS}s" "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" "$MODEL_LOG" &
     fi
   else
     echo "[-] Unsupported runner '$RUNNER_KIND' for model $MODEL; failing over..." | tee -a "$LOG_FILE"
@@ -267,6 +295,7 @@ for MODEL in "${MODELS[@]}"; do
     fi
 
     if [[ "$QUOTA_HIT" -eq 1 ]]; then
+      ATTEMPT_STOP_REASON="provider_quota"
       echo ""
       echo "[!] Provider usage limit reached in provider log for $MODEL. Failing over..."
       if [[ -f "$ORCHESTRATOR_DIR/scripts/quota_manager.py" ]]; then
@@ -290,6 +319,7 @@ for MODEL in "${MODELS[@]}"; do
     fi
 
     if [[ "$SQLITE_BUSY" -eq 1 ]]; then
+      ATTEMPT_STOP_REASON="sqlite_busy"
       echo ""
       echo "[!] SQLite busy detected in provider log. Retrying with backoff..."
       kill -9 "$WORKER_PID" 2>/dev/null || true
@@ -299,7 +329,30 @@ for MODEL in "${MODELS[@]}"; do
     sleep 1
     SUB_ELAPSED=$((SUB_ELAPSED + 1))
   done
-  wait "$WORKER_PID" 2>/dev/null || true
+  WORKER_EXIT_STATUS=0
+  wait "$WORKER_PID" 2>/dev/null || WORKER_EXIT_STATUS=$?
+  MODEL_FINISHED_EPOCH=$(date +%s)
+  MODEL_ELAPSED=$((MODEL_FINISHED_EPOCH - MODEL_STARTED_EPOCH))
+  if [[ -f "$STALL_REASON_FILE" ]]; then
+    read -r STOP_MODEL STOP_REASON < "$STALL_REASON_FILE" || true
+    if [[ "${STOP_MODEL:-}" == "$MODEL" ]]; then
+      ATTEMPT_STOP_REASON="${STOP_REASON:-output_stall}"
+      rm -f "$STALL_REASON_FILE"
+    fi
+  fi
+  if [[ -n "$ATTEMPT_STOP_REASON" ]]; then
+    MODEL_OUTCOME="$ATTEMPT_STOP_REASON"
+  elif [[ "$WORKER_EXIT_STATUS" -eq 124 ]] || {
+    [[ "$WORKER_EXIT_STATUS" -eq 137 ]] && [[ "$MODEL_ELAPSED" -ge "$RUNNER_TIMEOUT_SECONDS" ]]
+  }; then
+    MODEL_OUTCOME="timeout"
+  elif [[ "$WORKER_EXIT_STATUS" -eq 0 ]]; then
+    MODEL_OUTCOME="runner_exit_zero"
+  else
+    MODEL_OUTCOME="runner_exit_$WORKER_EXIT_STATUS"
+  fi
+  printf '[model-attempt end] model=%s outcome=%s exit_status=%s elapsed_seconds=%s ended_at=%s\n' \
+    "$MODEL" "$MODEL_OUTCOME" "$WORKER_EXIT_STATUS" "$MODEL_ELAPSED" "$(date -Is)" | tee -a "$LOG_FILE" "$MODEL_LOG"
 
   # If git commit made, we are done
   LAST_COMMIT=$(git log -1 --format="%ct" 2>/dev/null || echo 0)
@@ -346,25 +399,37 @@ for MODEL in "${MODELS[@]}"; do
     fi
   fi
 
-  echo "[-] Model $MODEL did not commit. Failing over to next fleet model..."
+  echo "[-] Model $MODEL ended without a commit (outcome=$MODEL_OUTCOME, exit=$WORKER_EXIT_STATUS, elapsed=${MODEL_ELAPSED}s). Failing over..."
 
-  # Capture failure excerpt for handoff to next candidate model
+  # Only run the test gate for runner failures; timeout/watchdog stops are not test failures.
   PREV_FAIL_ERROR=""
-  GATE_SCRIPT="$WORKTREE/.amase/test-gate.sh"
-  if [[ -x "$GATE_SCRIPT" ]]; then
-    RAW_GATE_OUT=$("$GATE_SCRIPT" 2>&1 || true)
-    # Extract actual compiler/type/test failure diagnostics (file path, line, and Error message)
-    DIAG_ERR=$(echo "$RAW_GATE_OUT" | grep -iE "error|fail|cannot find|not assignable|does not exist|\.ts:[0-9]+|\.js:[0-9]+" -B 1 -A 2 | tail -n 18 || true)
-    if [[ -n "$DIAG_ERR" ]]; then
-      PREV_FAIL_ERROR="Test gate diagnostics:\n$DIAG_ERR"
+  if [[ "$MODEL_OUTCOME" == "timeout" ]]; then
+    PREV_FAIL_ERROR="Model $MODEL timed out after ${MODEL_ELAPSED}s (limit=${RUNNER_TIMEOUT_SECONDS}s, exit=$WORKER_EXIT_STATUS). This is not a test-gate failure. Full attempt log: $MODEL_LOG. Continue from the existing worktree and commit completed changes."
+  elif [[ "$MODEL_OUTCOME" == "output_stall" || "$MODEL_OUTCOME" == "provider_quota" || "$MODEL_OUTCOME" == "sqlite_busy" ]]; then
+    PREV_FAIL_ERROR="Model $MODEL was stopped by watchdog reason=$MODEL_OUTCOME after ${MODEL_ELAPSED}s (exit=$WORKER_EXIT_STATUS). This is not a test-gate failure. Full attempt log: $MODEL_LOG. Continue from the existing worktree."
+  else
+    GATE_SCRIPT="$WORKTREE/.amase/test-gate.sh"
+    if [[ -x "$GATE_SCRIPT" ]]; then
+      GATE_LOG="${MODEL_LOG%.log}.gate.log"
+      if "$GATE_SCRIPT" > "$GATE_LOG" 2>&1; then
+        GATE_STATUS=0
+      else
+        GATE_STATUS=$?
+      fi
+      cat "$GATE_LOG" >> "$MODEL_LOG"
+      cat "$GATE_LOG" >> "$LOG_FILE"
+      if [[ "$GATE_STATUS" -ne 0 ]]; then
+        DIAG_ERR=$(grep -iE "error|fail|cannot find|not assignable|does not exist|\.ts:[0-9]+|\.js:[0-9]+" -B 1 -A 2 "$GATE_LOG" | tail -n 18 || true)
+        if [[ -n "$DIAG_ERR" ]]; then
+          PREV_FAIL_ERROR="Test gate failed (exit $GATE_STATUS). Full output: $GATE_LOG\n$DIAG_ERR"
+        else
+          PREV_FAIL_ERROR="Test gate failed (exit $GATE_STATUS). Full output: $GATE_LOG"
+        fi
+      else
+        PREV_FAIL_ERROR="Model $MODEL exited without committing (exit=$WORKER_EXIT_STATUS); the test gate passed. Full attempt log: $MODEL_LOG. Continue from the current worktree and commit completed changes."
+      fi
     else
-      PREV_FAIL_ERROR="Test gate output:\n$(echo "$RAW_GATE_OUT" | tail -n 12)"
-    fi
-  fi
-  if [[ -z "$PREV_FAIL_ERROR" && -f "$LOG_FILE" ]]; then
-    LOG_ERR=$(grep -iE "error|fail|cannot find|not assignable|ts[0-9]+" "$LOG_FILE" 2>/dev/null | tail -n 10 || true)
-    if [[ -n "$LOG_ERR" ]]; then
-      PREV_FAIL_ERROR="Worker log error:\n$LOG_ERR"
+      PREV_FAIL_ERROR="Model $MODEL ended without committing (outcome=$MODEL_OUTCOME, exit=$WORKER_EXIT_STATUS). Full attempt log: $MODEL_LOG. Continue from the current worktree."
     fi
   fi
 
@@ -587,6 +652,8 @@ PYEOF
 
 LAST_LOG_SIZE=0
 STALL_SECONDS=0
+STALL_REASON_FILE="$WORKTREE/.amase-model-stop-reason"
+CURRENT_META_MODEL=""
 
 while [ $ELAPSED -lt $MAX_SECONDS ]; do
   sleep 5
@@ -650,8 +717,18 @@ while [ $ELAPSED -lt $MAX_SECONDS ]; do
     STALL_SECONDS=0
   fi
 
-  if [ "$STALL_SECONDS" -ge 150 ]; then
-    echo "[-] Model stall detected (no output or progress for 150s). Forcing failover..."
+  CURRENT_META_MODEL=""
+  if [[ -f "$WORKTREE/.amase-task-meta.json" ]]; then
+    CURRENT_META_MODEL=$(grep -o '"model": *"[^"]*"' "$WORKTREE/.amase-task-meta.json" 2>/dev/null | cut -d'"' -f4 || true)
+  fi
+  if [[ -n "$CURRENT_META_MODEL" && "$CURRENT_META_MODEL" != "${LAST_REPORTED_MODEL:-}" ]]; then
+    echo "[+] Active worker model: $CURRENT_META_MODEL"
+    LAST_REPORTED_MODEL="$CURRENT_META_MODEL"
+  fi
+
+  if [ "$STALL_SECONDS" -ge "$STALL_TIMEOUT_SECONDS" ]; then
+    printf '%s output_stall\n' "$CURRENT_META_MODEL" > "$STALL_REASON_FILE"
+    echo "[-] Watchdog stop: reason=output_stall model=${CURRENT_META_MODEL:-unknown} no_log_activity_seconds=$STALL_SECONDS threshold_seconds=$STALL_TIMEOUT_SECONDS at=$(date -Is)"
     RUNNER_PID=$(pgrep -f "$WORKTREE/.amase-run.sh" | head -n 1 || true)
     if [[ -n "$RUNNER_PID" ]]; then
       pkill -TERM -P "$RUNNER_PID" 2>/dev/null || true
@@ -662,15 +739,6 @@ while [ $ELAPSED -lt $MAX_SECONDS ]; do
   fi
 
   # Report model transitions and periodic heartbeat progress
-  CURRENT_META_MODEL=""
-  if [[ -f "$WORKTREE/.amase-task-meta.json" ]]; then
-    CURRENT_META_MODEL=$(grep -o '"model": *"[^"]*"' "$WORKTREE/.amase-task-meta.json" 2>/dev/null | cut -d'"' -f4 || true)
-  fi
-  if [[ -n "$CURRENT_META_MODEL" && "$CURRENT_META_MODEL" != "${LAST_REPORTED_MODEL:-}" ]]; then
-    echo "[+] Active worker model: $CURRENT_META_MODEL"
-    LAST_REPORTED_MODEL="$CURRENT_META_MODEL"
-  fi
-
   if [ $((ELAPSED % 15)) -eq 0 ]; then
     LAST_LINE="..."
     if [[ -f "$LOG_FILE" ]]; then

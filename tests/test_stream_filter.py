@@ -243,10 +243,24 @@ class TestStreamFilter(unittest.TestCase):
             dispatch_src = f.read()
 
         self.assertIn("MAX_SECONDS=800", dispatch_src)
-        self.assertIn("STALL_SECONDS\" -ge 150", dispatch_src)
-        self.assertNotIn("STALL_SECONDS\" -ge 90", dispatch_src)
+        self.assertIn('STALL_SECONDS" -ge "$STALL_TIMEOUT_SECONDS"', dispatch_src)
+        self.assertNotIn('STALL_SECONDS" -ge 150', dispatch_src)
         self.assertIn("QUOTA_PATTERN='Free usage limit reached|rate_limit_exceeded", dispatch_src)
         self.assertIn('"event":"error"', dispatch_src)
+
+    def test_dispatch_worker_records_attempt_outcomes_and_uses_longer_timeouts(self):
+        dispatch_path = os.path.join(SCRIPTS_DIR, "dispatch-worker.sh")
+        with open(dispatch_path, "r", encoding="utf-8") as f:
+            dispatch_src = f.read()
+
+        self.assertIn('AMASE_OPENCODE_TIMEOUT_SECONDS:-600', dispatch_src)
+        self.assertIn('AMASE_WORKER_STALL_SECONDS:-300', dispatch_src)
+        self.assertIn(".amase/model-attempts/", dispatch_src)
+        self.assertIn("[model-attempt start]", dispatch_src)
+        self.assertIn("[model-attempt end]", dispatch_src)
+        self.assertIn('WORKER_EXIT_STATUS" -eq 124', dispatch_src)
+        self.assertIn("This is not a test-gate failure.", dispatch_src)
+        self.assertIn("reason=output_stall", dispatch_src)
 
     def test_dispatch_worker_has_no_hardcoded_model_fleet(self):
         dispatch_path = os.path.join(SCRIPTS_DIR, "dispatch-worker.sh")
