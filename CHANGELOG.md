@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - feat(TASK-159): load ~/.amase/fleet.yaml with config/fleet.yaml fallback
+- feat(TASK-160): completed by nvidia/nvidia/nemotron-3.5-lightning-30b-a3b
 
 ## [3.8.0] - 2026-12-05
 ### Added
