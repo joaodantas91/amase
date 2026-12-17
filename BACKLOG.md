@@ -8,6 +8,11 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
+- [ ] **TASK-SEC-189B: Fix pre-commit guard deletion bypass of Red Zone files**
+  - **Goal:** `--diff-filter=ACMR` at `scripts/run-task.sh:419` and `scripts/dispatch-worker.sh:204` excludes `D`, so staged deletion of `.env*`, `.amase/scope.md`, or protected manifests passes the guard (reproduced: `git rm .amase/scope.md` + commit → rc=0, no BLOCKED output). Pre-change code had no filter and covered deletions. Use `--diff-filter=ACMRD` (or drop the filter); add a deletion regression test and apply to both hook copies. (`Priority`: `P1`, `Confidence`: `HIGH`, `Evidence`: `scripts/run-task.sh:419`, `scripts/dispatch-worker.sh:204`, `AUDIT.md`)
+  - **Files:** `scripts/run-task.sh`, `scripts/dispatch-worker.sh`, `tests/test_run_task.py`
+  - **Criteria:** Staged deletion of `.amase/scope.md` is blocked in both hook installers; `python3 -m unittest tests/test_run_task.py && bash -n scripts/run-task.sh && bash -n scripts/dispatch-worker.sh` exits 0.
+
 - [ ] **TASK-SEC-189: Fix pre-commit hook type-bypass guard fail-open (SIGPIPE under pipefail)**
   - **Goal:** `grep -qE` early-exit SIGPIPEs upstream `grep -v` under `set -o pipefail`, so large staged diffs containing `as any`/`@ts-ignore` pass the hook (reproduced 20000-line diff → MISSED 3/3). Remove `-q` (redirect to `/dev/null`) or materialize added lines first; apply to both hook copies; add regression test with a large staged diff. Also word-bound the `as any` pattern (`has any` false positive, `as  any` evasion). (`Priority`: `P1`, `Confidence`: `HIGH`, `Evidence`: `scripts/run-task.sh:429`, `scripts/dispatch-worker.sh:214`, `AUDIT.md`)
   - **Files:** `scripts/run-task.sh`, `scripts/dispatch-worker.sh`, `tests/test_run_task.py`
