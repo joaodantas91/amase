@@ -890,3 +890,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Fix engine limitation (FLEET_EXHAUSTED) observed in project 'TASK-01': All worker fleet models failed without producing a valid git commit for TASK-01
   - **Files:** scripts/dispatch-worker.sh
   - **Criteria:** bash -n scripts/dispatch-worker.sh && .amase/test-gate.sh passes.
+
+- [x] **TASK-186: Fix Researcher Telemetry Record Call to Match telemetry.record Signature**
+  - **Goal:** Pass arguments to `record_telemetry` in `scripts/research.py` using the actual `telemetry.record(repo_dir, task_id, role, model, duration_seconds, tokens_in, tokens_out, ...)` signature so live fleet research results are not silently discarded by the broad `except` fallback, and add regression coverage proving a live result is returned and telemetry is written. (`Priority`: `P1`, `Confidence`: `HIGH`, `Evidence`: `scripts/research.py:160`, `scripts/telemetry.py:12`)
+  - **Files:** `scripts/research.py`, `tests/test_research.py`
+  - **Criteria:** `python3 -m unittest tests/test_research.py && .amase/test-gate.sh` exits 0.
