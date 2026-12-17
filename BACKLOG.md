@@ -1,8 +1,3 @@
-- [ ] **TASK-SEC-189: Fix pre-commit hook type-bypass guard fail-open (SIGPIPE under pipefail)**
-  - **Goal:** `grep -qE` early-exit SIGPIPEs upstream `grep -v` under `set -o pipefail`, so large staged diffs containing `as any`/`@ts-ignore` pass the hook (reproduced 20000-line diff → MISSED 3/3). Remove `-q` (redirect to `/dev/null`) or materialize added lines first; apply to both hook copies; add regression test with a large staged diff. Also word-bound the `as any` pattern (`has any` false positive, `as  any` evasion). (`Priority`: `P1`, `Confidence`: `HIGH`, `Evidence`: `scripts/run-task.sh:429`, `scripts/dispatch-worker.sh:214`, `AUDIT.md`)
-  - **Files:** `scripts/run-task.sh`, `scripts/dispatch-worker.sh`, `tests/test_run_task.py`
-  - **Criteria:** Large-diff regression test blocks `as any`; `python3 -m unittest tests/test_run_task.py && bash -n scripts/run-task.sh && bash -n scripts/dispatch-worker.sh` exits 0.
-
 - [ ] **TASK-ENG-9F6C59DA: Resolve FLEET_EXHAUSTED in dispatch-worker.sh**
   - **Goal:** Fix engine limitation (FLEET_EXHAUSTED) observed in project 'TASK-998': All worker fleet models failed without producing a valid git commit for TASK-998
   - **Files:** scripts/dispatch-worker.sh
