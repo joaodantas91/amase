@@ -1,1 +1,1 @@
-Core invariants verified clean
+- [INFO] `CHANGELOG.md:13`: Entry asserts TASK-176 is complete, but the diff contains no implementation. Priority P3. Confidence HIGH. Verify the TASK-176 work landed in a separate diff before relying on this entry. This is a traceability note, not a defect in the changelog line.
