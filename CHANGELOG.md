@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - chore(TASK-178): mark task complete
+- test(TASK-185): cover extract_tokens DB matching, fallback heuristics, telemetry backfill
 
 ### Fixed
 - fix(TASK-180): fail loudly on dispatcher syntax errors with plain bash -n
