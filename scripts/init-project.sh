@@ -57,6 +57,7 @@ defaults = {
     },
     'persona_routing': {
         'builder': [
+            'nvidia/nvidia/nemotron-3.5-bolt-e4b',
             'nvidia/nvidia/nemotron-3.5-lightning-30b-a3b',
             'nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b',
             'openrouter/openrouter/free'

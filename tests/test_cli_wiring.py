@@ -145,6 +145,10 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             with open(cfg_path, "r") as f:
                 cfg = json.load(f)
             self.assertIn("pm", cfg.get("persona_routing", {}))
+            self.assertIn(
+                "nvidia/nvidia/nemotron-3.5-bolt-e4b",
+                cfg.get("persona_routing", {}).get("builder", []),
+            )
 
             # Simulate legacy config missing persona_routing.pm and verify --heal adds it
             del cfg["persona_routing"]["pm"]
