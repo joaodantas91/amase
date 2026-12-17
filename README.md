@@ -12,7 +12,7 @@ A unified CLI for orchestrating autonomous AI fleets with isolated Git worktrees
 - **Free/paid awareness and efforts**: model cost metadata classifies free vs paid, paid fallbacks sort cheapest-first, and OpenCode effort variants (`provider/model#effort`) are validated and listed.
 - **Explicit routing policy**: Choose `free`, `local`, `paid`, or `balanced` preferences, allowed tiers, fallback behavior, cost limits, and per-role model lists in `.amase/config.json`.
 - **Token-diet governance**: Strict scope boundaries via `.amase/scope.md`, local AST symbol extraction (`scripts/outline-ast.py`), and 0-token host offloading.
-- **Automatic settlement & release**: Test gate → diff audit → merge → backlog update → worktree prune → SemVer release.
+- **Automatic settlement & explicit release**: Test gate → diff audit → merge → backlog update → worktree prune. Releases are explicit via `amase release`.
 - **Sleep inhibition**: Automatically engages `systemd-inhibit` on Linux during autonomous loops (bypass with `--no-inhibit`).
 - **Worker UI safety**: when `ui.builder_visible_tab` is true (default) and a terminal/display is available, each worker opens one titled terminal tab (also from AI orchestrator calls), shows progress, and auto-closes on completion. Set `ui.builder_visible_tab: false` or run `amase --headless` for headless/tmux mode; `AMASE_GUI_TAB=0/1` overrides.
 
@@ -69,7 +69,7 @@ amase ./my-project                          # 6. Run the autonomous loop
 | `--pro` | Prefer paid models for this run (`routing.prefer` override) |
 | `--once`, `-1`, `step` | Execute a single task and exit cleanly |
 | `--no-inhibit` | Bypass `systemd-inhibit` sleep inhibition lock |
-| `--no-release` | Skip automatic SemVer release at the end of the backlog loop |
+| `--no-release` | Deprecated no-op; releases are explicit via `amase release` |
 | `-h`, `--help` | Display help menu |
 | `-v`, `--version` | Display AMASE version |
 

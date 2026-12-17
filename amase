@@ -61,7 +61,7 @@ OPTIONS:
   --pro                           Prefer paid models for this run (routing.prefer override)
   --once, -1, step                Execute a single task and exit cleanly
   --no-inhibit                    Bypass systemd-inhibit sleep inhibition lock
-  --no-release                    Skip automatic SemVer release at the end of the backlog loop
+  --no-release                    Deprecated no-op; releases are explicit via 'amase release'
 
 EXAMPLES:
   amase                           # Start autonomous loop in current directory
@@ -779,14 +779,6 @@ except Exception:
   NEXT_TASK_LINE=$(grep -E "^- \[ \]" "$BACKLOG_FILE" | head -n 1 || true)
   if [ -z "$NEXT_TASK_LINE" ]; then
     echo "[+] All tasks in BACKLOG.md are completed [x]. Swarm loop finished!"
-    if [[ "${AMASE_NO_RELEASE:-0}" == "1" ]]; then
-      echo "[+] Skipping automatic release (--no-release)."
-    elif [[ -f "$SCRIPT_DIR/scripts/release.py" ]]; then
-      echo "[+] Running automatic SemVer release..."
-      if ! python3 "$SCRIPT_DIR/scripts/release.py" auto --repo "$TARGET_DIR"; then
-        echo "[-] Warning: Automatic release failed; continuing." >&2
-      fi
-    fi
     emit_run_summary_and_notify "COMPLETED"
     exit 0
   fi

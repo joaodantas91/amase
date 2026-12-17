@@ -656,31 +656,37 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             check=True,
         )
 
-    def test_amase_loop_auto_releases_on_completion_and_respects_no_release(self):
+    def test_amase_loop_does_not_auto_release_on_completed_backlog(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             self._init_completed_backlog_repo(tmpdir)
+            env = os.environ.copy()
+            env.pop("AMASE_ONCE", None)
             res = subprocess.run(
                 [AMASE_BIN, "--no-inhibit", tmpdir],
                 capture_output=True,
                 text=True,
+                env=env,
                 check=False,
             )
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
-            self.assertIn("Running automatic SemVer release", res.stdout)
-            self.assertIn("Bumped version: 0.1.0 -> 0.2.0 (minor)", res.stdout)
+            self.assertNotIn("Running automatic SemVer release", res.stdout)
+            self.assertNotIn("Bumped version:", res.stdout)
             with open(os.path.join(tmpdir, "VERSION"), "r") as f:
-                self.assertEqual(f.read().strip(), "0.2.0")
+                self.assertEqual(f.read().strip(), "0.1.0")
 
         with tempfile.TemporaryDirectory() as tmpdir_no_rel:
             self._init_completed_backlog_repo(tmpdir_no_rel)
+            env = os.environ.copy()
+            env.pop("AMASE_ONCE", None)
             res_skip = subprocess.run(
                 [AMASE_BIN, "--no-release", "--no-inhibit", tmpdir_no_rel],
                 capture_output=True,
                 text=True,
+                env=env,
                 check=False,
             )
             self.assertEqual(res_skip.returncode, 0, res_skip.stderr + res_skip.stdout)
-            self.assertIn("Skipping automatic release (--no-release)", res_skip.stdout)
+            self.assertNotIn("Running automatic SemVer release", res_skip.stdout)
             with open(os.path.join(tmpdir_no_rel, "VERSION"), "r") as f:
                 self.assertEqual(f.read().strip(), "0.1.0")
 
@@ -1133,6 +1139,7 @@ class TestCliAndRoutingWiring(unittest.TestCase):
                 tmpdir, ["TASK-01", "TASK-02"]
             )
             env = os.environ.copy()
+            env.pop("AMASE_ONCE", None)
             env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
 
             res = subprocess.run(
@@ -1158,6 +1165,7 @@ class TestCliAndRoutingWiring(unittest.TestCase):
                 fail_tasks={"TASK-02": "TEST_GATE_FAILED_UNIT_TEST"},
             )
             env = os.environ.copy()
+            env.pop("AMASE_ONCE", None)
             env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
 
             res = subprocess.run(

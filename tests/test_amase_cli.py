@@ -152,16 +152,22 @@ class TestAmaseCliResearchSubcommand(unittest.TestCase):
                 )
             os.chmod(fake_scout, 0o755)
 
+            env = os.environ.copy()
+            env.pop("AMASE_ONCE", None)
             res = subprocess.run(
                 [runner_amase, "--no-release", "--no-inhibit", repo_dir],
                 capture_output=True,
                 text=True,
+                env=env,
                 check=False,
             )
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertFalse(os.path.exists(marker_path), "Scout must not run automatically")
+            self.assertNotIn("Running automatic SemVer release", res.stdout)
             with open(backlog_path, "r", encoding="utf-8") as f:
                 self.assertEqual(f.read(), original_backlog)
+            with open(os.path.join(repo_dir, "VERSION"), "r", encoding="utf-8") as f:
+                self.assertEqual(f.read().strip(), "0.1.0")
 
 
 if __name__ == "__main__":
