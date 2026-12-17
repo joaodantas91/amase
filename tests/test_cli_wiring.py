@@ -1220,6 +1220,57 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             self.assertEqual(tmux_args[:5], ["new-session", "-d", "-s", "amase-TASK-153", "-c"])
             self.assertEqual(tmux_args[5], worktree)
 
+    def test_dispatch_worker_falls_back_to_detached_tmux_without_gui(self):
+        dispatch_script = os.path.join(REPO_ROOT, "scripts", "dispatch-worker.sh")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            worktree = self._init_temp_worktree(tmpdir, "TASK-169")
+            mock_opencode = os.path.join(tmpdir, "mock-opencode")
+            with open(mock_opencode, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    "echo 'done' > work.txt\n"
+                    "git add work.txt && git commit -m 'feat(TASK-169): mock commit' >/dev/null 2>&1\n"
+                )
+            os.chmod(mock_opencode, 0o755)
+
+            tmux_args_log = os.path.join(tmpdir, "tmux-args.txt")
+            bin_dir = os.path.join(tmpdir, "bin")
+            os.makedirs(bin_dir, exist_ok=True)
+            mock_tmux = os.path.join(bin_dir, "tmux")
+            with open(mock_tmux, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    "if [[ \"$1\" == \"kill-session\" ]]; then exit 0; fi\n"
+                    f"printf '%s\\n' \"$@\" > {tmux_args_log!r}\n"
+                    "while [[ $# -gt 0 && \"$1\" != \"-c\" ]]; do shift; done\n"
+                    "shift 2\n"
+                    "exec \"$@\" >/dev/null 2>&1 &\n"
+                )
+            os.chmod(mock_tmux, 0o755)
+
+            env = os.environ.copy()
+            env["AMASE_GUI_TAB"] = "1"
+            env.pop("DISPLAY", None)
+            env.pop("WAYLAND_DISPLAY", None)
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            env["OPENCODE_BIN"] = mock_opencode
+
+            res = subprocess.run(
+                ["bash", dispatch_script, worktree, "Implement TASK-169", "opencode/beam-free"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("detached tmux session: amase-TASK-169", res.stdout)
+
+            with open(tmux_args_log, "r", encoding="utf-8") as f:
+                tmux_args = f.read().splitlines()
+            self.assertEqual(tmux_args[:5], ["new-session", "-d", "-s", "amase-TASK-169", "-c"])
+            self.assertEqual(tmux_args[5], worktree)
+
     def test_scripts_have_no_hardcoded_master_key_or_user_paths(self):
         """Verify CLI wiring scripts contain no hardcoded sk-amase-master-key or user home paths."""
         targets = [
