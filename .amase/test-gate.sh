@@ -49,6 +49,13 @@ echo "[+] Validating Python scripts compilation..."
 python3 -m py_compile scripts/*.py
 echo "  ✓ Python scripts compiled cleanly"
 
+# 2.0 Enforce 3KB prompt and persona token budget invariant
+if [[ -f "scripts/token_audit.py" ]]; then
+  echo "[+] Enforcing prompt 3KB token budget..."
+  python3 scripts/token_audit.py --strict
+  echo "  ✓ Prompt and persona files within 3KB budget"
+fi
+
 if [[ -f "scripts/ui_network_audit.py" ]]; then
   python3 scripts/ui_network_audit.py --mock-test >/dev/null 2>&1
   echo "  ✓ scripts/ui_network_audit.py (mock-test passed)"
