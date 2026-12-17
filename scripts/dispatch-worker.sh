@@ -40,8 +40,12 @@ if [ -f "$CONFIG_FILE" ]; then
   done < <(jq -r '.persona_routing.builder[]?' "$CONFIG_FILE" 2>/dev/null || true)
 fi
 
-# Default worker UI to detached tmux (unless AMASE_GUI_TAB=1 explicitly requests a GUI tab)
-if [[ "${AMASE_GUI_TAB:-}" == "1" && "$BUILDER_VISIBLE_TAB" != "false" ]]; then
+# Default USE_GUI_TAB to 1 when builder_visible_tab is true, TERMINAL_BIN is non-empty, and display is available (unless AMASE_GUI_TAB=0)
+if [[ "${AMASE_GUI_TAB:-}" == "0" ]]; then
+  USE_GUI_TAB=0
+elif [[ "$BUILDER_VISIBLE_TAB" != "false" && -n "$TERMINAL_BIN" && -n "${DISPLAY:-${WAYLAND_DISPLAY:-}}" ]]; then
+  USE_GUI_TAB=1
+elif [[ "$BUILDER_VISIBLE_TAB" != "false" && "${AMASE_GUI_TAB:-}" == "1" ]]; then
   USE_GUI_TAB=1
 else
   USE_GUI_TAB=0
@@ -554,7 +558,7 @@ launch_worker_ui() {
   esac
 }
 
-# Launch worker in detached tmux by default; use GUI tab only if AMASE_GUI_TAB=1
+# Launch worker in GUI tab when USE_GUI_TAB=1 (default when builder_visible_tab=true and display available); otherwise detached tmux or headless background
 : "${USE_GUI_TAB:=0}"
 if [[ "${AMASE_GUI_TAB:-}" == "0" ]]; then
   USE_GUI_TAB=0

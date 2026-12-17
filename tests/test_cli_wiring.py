@@ -1200,7 +1200,8 @@ class TestCliAndRoutingWiring(unittest.TestCase):
 
             env = os.environ.copy()
             env.pop("AMASE_GUI_TAB", None)
-            env["DISPLAY"] = ":0"
+            env.pop("DISPLAY", None)
+            env.pop("WAYLAND_DISPLAY", None)
             env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
             env["OPENCODE_BIN"] = mock_opencode
 
@@ -1329,7 +1330,7 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             os.chmod(mock_opencode, 0o755)
 
             env = os.environ.copy()
-            env.pop("AMASE_GUI_TAB", None)
+            env["AMASE_GUI_TAB"] = "0"
             env["AMASE_FLEET_CONFIG"] = fleet_yaml
             env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
             env["OPENCODE_BIN"] = mock_opencode
