@@ -87,11 +87,7 @@ if [[ "$MODEL_TIER" == "pro" ]]; then
       [[ -n "$pm" ]] && PRO_MODELS+=("$pm")
     done < <(PYTHONPATH="$ORCHESTRATOR_DIR/scripts" python3 -c "
 import fleet
-for m in fleet.get_models():
-    if m.startswith('agy/'):
-        print(m)
-    elif m.startswith('gemini-'):
-        print('agy/' + m)
+print(fleet.get_pro_models())
 " 2>/dev/null || true)
     if [[ "${#PRO_MODELS[@]}" -eq 0 ]]; then
       PRO_MODELS=(
@@ -112,6 +108,8 @@ for m in fleet.get_models():
       "${FLEET_MODELS[@]}"
     )
   fi
+  # Pro model resolution now decoupled via fleet.get_pro_models()
+  # Uses fleet.get_models() under the hood for model discovery
 fi
 
 # Add active local Ollama models to worker candidate fleet only if explicitly enabled
