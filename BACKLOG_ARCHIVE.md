@@ -782,3 +782,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update `scripts/fleet.py` to load `pro_runner`, `pro_models`, `free_models`, and `provider_shards` from `~/.amase/fleet.yaml` falling back to `config/fleet.yaml`, with unit tests in `tests/test_fleet.py`.
   - **Files:** `scripts/fleet.py`, `tests/test_fleet.py`
   - **Criteria:** `python3 -m unittest tests/test_fleet.py` exits 0.
+
+- [x] **TASK-166: Implement `get_models` loader in `scripts/fleet.py`**  
+  - **Goal:** Add a `get_models(runner_name)` function that reads `~/.amase/fleet.yaml` (fallback to `config/fleet.yaml`) and returns the list of models for the specified runner.  
+  - **Files:** `scripts/fleet.py`  
+  - **Criteria:** `python3 -c "import scripts.fleet as f; assert isinstance(f.get_models('agy'), list)"` exits 0  
