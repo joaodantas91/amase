@@ -820,3 +820,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Ensure `RUNNER_SCRIPT` in `scripts/dispatch-worker.sh` is an absolute path (`$WORKTREE/.amase-run.sh`) instead of a relative path (`./.worktrees/.../.amase-run.sh`), so GUI terminals like `ptyxis` with `--working-directory="$WORKTREE"` can locate and execute it.
   - **Files:** `scripts/dispatch-worker.sh`
   - **Criteria:** `RUNNER_SCRIPT` is resolved as an absolute path and `.amase/test-gate.sh` exits 0.
+
+- [x] **TASK-175: Inject Capped ACCEPTED Decisions Slice Into PM Prompt Context**
+  - **Goal:** Add a capped ACCEPTED decisions slice from `.amase/discovery.md` to the PM context alongside status, scope, files, and backlog signals in both decomposition and split prompts.
+  - **Files:** scripts/pm.py, tests/test_pm.py
+  - **Criteria:** grep -q ACCEPTED scripts/pm.py && python3 -m py_compile scripts/pm.py && python3 -m unittest tests.test_pm
