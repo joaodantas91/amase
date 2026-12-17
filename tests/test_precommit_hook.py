@@ -115,6 +115,30 @@ class TestWorkerPrecommitHook(unittest.TestCase):
         result = self._commit()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_blocks_large_diff_with_type_bypass(self) -> None:
+        lines = ["const x = y as any;"] + [f"const v{i} = {i};" for i in range(20000)]
+        self._stage("src/large.ts", "\n".join(lines) + "\n")
+        result = self._commit()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("BLOCKED", result.stderr)
+
+    def test_blocks_whitespace_variant_of_as_any(self) -> None:
+        self._stage("src/space.ts", "const value = readValue() as  any;\n")
+        result = self._commit()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("BLOCKED", result.stderr)
+
+    def test_allows_has_any_false_positive(self) -> None:
+        self._stage("src/word.ts", "const msg = 'has any value';\n")
+        result = self._commit()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_blocks_additional_extensions(self) -> None:
+        self._stage("src/mod.mts", "export const x = getX() as any;\n")
+        result = self._commit()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("BLOCKED", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
