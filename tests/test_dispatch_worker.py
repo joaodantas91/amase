@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -200,6 +201,7 @@ class TestRunnerPipelineCapture(unittest.TestCase):
         agy_bin: Path | None = None,
         with_stream_filter: bool = False,
         extra_env: dict[str, str] | None = None,
+        models: Sequence[str] | None = None,
         init_git: bool = False,
         init_commit: str = "0",
         test_gate_exit: int | None = None,
@@ -278,7 +280,7 @@ class TestRunnerPipelineCapture(unittest.TestCase):
                 str(done_file),
                 init_commit,
                 str(orchestrator),
-                model,
+                *(models if models is not None else [model]),
             ],
             env=env,
             capture_output=True,
@@ -362,6 +364,218 @@ class TestRunnerPipelineCapture(unittest.TestCase):
         self.assertIn("Auto-commit failed", result.stdout)
         self.assertFalse((tmp / "worktree" / ".amase-done").exists())
         self.assertTrue((tmp / "worktree" / ".amase-failed").exists())
+
+
+class TestWorktreeInvalidGuard(unittest.TestCase):
+    """TASK-ENG-9F6C59DA: invalid worktrees must fail fast as WORKTREE_INVALID,
+    not burn the fleet and be misrecorded as FLEET_EXHAUSTED."""
+
+    def _run_dispatcher(self, worktree: Path, home: Path) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ)
+        env["HOME"] = str(home)
+        env["AMASE_GUI_TAB"] = "0"
+        env.pop("DISPLAY", None)
+        env.pop("WAYLAND_DISPLAY", None)
+        return subprocess.run(
+            ["bash", str(DISPATCH_SCRIPT), str(worktree), "implement the task"],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=30,
+            check=False,
+        )
+
+    def _incidents(self, home: Path) -> list[dict]:
+        path = home / ".amase" / "engine_issues.jsonl"
+        if not path.exists():
+            return []
+        import json
+
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def _assert_fail_fast(self, tmp: Path, worktree: Path, needle: str) -> None:
+        home = tmp / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        result = self._run_dispatcher(worktree, home)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(needle, result.stderr)
+        self.assertNotIn("model-attempt", result.stderr + result.stdout)
+        self.assertNotIn("FLEET_EXHAUSTED", result.stderr + result.stdout)
+        reason_file = worktree.parent.parent / ".amase" / "failures" / f"{worktree.name}.reason"
+        self.assertTrue(reason_file.exists(), "WORKTREE_INVALID reason file must be persisted for the loop")
+        self.assertTrue(reason_file.read_text(encoding="utf-8").startswith("WORKTREE_INVALID:"))
+        signatures = [i["signature"] for i in self._incidents(home)]
+        self.assertIn("WORKTREE_INVALID", signatures)
+        self.assertNotIn("FLEET_EXHAUSTED", signatures)
+
+    def test_missing_worktree_fails_fast(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            worktree = tmp / "repo" / ".worktrees" / "TASK-G1"
+            worktree.parent.mkdir(parents=True)
+            self._assert_fail_fast(tmp, worktree, "does not exist")
+
+    def test_nested_worktree_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            worktree = tmp / "repo" / ".worktrees" / "TASK-G2" / ".worktrees" / "TASK-G2"
+            worktree.mkdir(parents=True)
+            self._assert_fail_fast(tmp, worktree, "nested dispatch")
+
+    def test_non_git_worktree_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            worktree = tmp / "repo" / ".worktrees" / "TASK-G3"
+            worktree.mkdir(parents=True)
+            self._assert_fail_fast(tmp, worktree, "not a valid git work tree")
+
+    def test_valid_worktree_passes_guard(self):
+        """Non-vacuous control: a valid single-level git worktree must NOT be rejected."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            worktree = tmp / "repo" / ".worktrees" / "TASK-G4"
+            worktree.mkdir(parents=True)
+            for cmd in (
+                ["git", "init"],
+                ["git", "config", "user.email", "t@example.com"],
+                ["git", "config", "user.name", "T"],
+                ["git", "commit", "--allow-empty", "-m", "init"],
+            ):
+                subprocess.run(cmd, cwd=worktree, check=True, capture_output=True)
+            home = tmp / "home"
+            home.mkdir()
+            result = self._run_dispatcher(worktree, home)
+            self.assertNotEqual(result.returncode, 2, result.stderr)
+            self.assertIn("No project config", result.stderr)
+            self.assertNotIn("WORKTREE_INVALID", self._incidents(home))
+
+
+class TestRunnerSettledWorktreeGuard(TestRunnerPipelineCapture):
+    """TASK-ENG-9F6C59DA: settlement can remove and recreate the worktree
+    mid-fleet (observed live: attempts died instantly with uv_cwd ENOENT,
+    commit detection broke, and the rest of the fleet burned into a false
+    FLEET_EXHAUSTED for an already-settled task)."""
+
+    FIXED_DATES = "GIT_AUTHOR_DATE='2024-01-01T00:00:00Z' GIT_COMMITTER_DATE='2024-01-01T00:00:00Z'"
+
+    def test_runner_stops_quietly_when_worktree_removed_mid_attempt(self):
+        result, _ = self._run_runner(
+            'wt="$(pwd)"\nrm -rf "$wt"\nexit 1\n',
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Worktree removed during attempt", result.stdout)
+        self.assertNotIn("FLEET_EXHAUSTED", result.stdout)
+        self.assertNotIn("Failing over", result.stdout)
+
+    def test_runner_reanchors_recreated_worktree_for_next_attempt(self):
+        """A recreated worktree (new inode, same HEAD hash) must not be
+        reported as completion, must not hide the prompt, and the next model
+        must actually run instead of dying on a stale cwd."""
+        recreated_body = (
+            'd="$(dirname "$0")"\n'
+            'if [[ -f "$d/recreated" ]]; then touch "$d/second-ran"; exit 0; fi\n'
+            'touch "$d/recreated"\n'
+            'wt="$(pwd)"\n'
+            'rm -rf "$wt"\n'
+            'mkdir "$wt"\n'
+            'cd "$wt"\n'
+            "git init -q\n"
+            "git config user.email test@example.com\n"
+            "git config user.name Test\n"
+            "printf 'init\\n' > README.md\n"
+            "git add README.md\n"
+            f"{self.FIXED_DATES} git commit -q -m init\n"
+        )
+        result, tmp = self._run_runner(
+            recreated_body,
+            models=["opencode/first-model", "opencode/second-model"],
+            init_git=True,
+            # INIT_COMMIT above any real timestamp so the recreated repo's
+            # same-hash HEAD is not mistaken for a fresh completion commit.
+            init_commit="4102444800",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((tmp / "second-ran").exists(), "second model never ran")
+        self.assertIn("starting model: opencode/second-model", result.stdout)
+        self.assertNotIn("process.cwd failed", result.stdout)
+        self.assertNotIn("cli process failed", result.stdout)
+        self.assertNotIn("TASK COMPLETED", result.stdout)
+        self.assertNotIn("FLEET_EXHAUSTED", result.stdout)
+
+    def test_recreated_worktree_gets_prompt_restored(self):
+        recreated_body = (
+            'd="$(dirname "$0")"\n'
+            'if [[ -f "$d/recreated" ]]; then\n'
+            '  [[ -s .amase-task-prompt.txt ]] && touch "$d/prompt-restored"\n'
+            "  exit 0\n"
+            "fi\n"
+            'touch "$d/recreated"\n'
+            'mkdir -p "$d/orchestrator/.amase/task-prompts"\n'
+            'cp "$(pwd)/.amase-task-prompt.txt" "$d/orchestrator/.amase/task-prompts/worktree.txt"\n'
+            'wt="$(pwd)"\n'
+            'rm -rf "$wt"\n'
+            'mkdir "$wt"\n'
+            'cd "$wt"\n'
+            "git init -q\n"
+            "git config user.email test@example.com\n"
+            "git config user.name Test\n"
+            "printf 'init\\n' > README.md\n"
+            "git add README.md\n"
+            f"{self.FIXED_DATES} git commit -q -m init\n"
+            '[[ -s .amase-task-prompt.txt ]] && touch "$d/prompt-restored"\n'
+        )
+        result, tmp = self._run_runner(
+            recreated_body,
+            models=["opencode/first-model", "opencode/second-model"],
+            init_git=True,
+            init_commit="4102444800",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((tmp / "prompt-restored").exists(), "prompt was not restored after worktree recreation")
+        self.assertNotIn("FLEET_EXHAUSTED", result.stdout)
+
+
+class TestDispatcherWatchdogSettledWorktree(unittest.TestCase):
+    """The coordinator watchdog must exit gracefully when the worktree is
+    removed (settled/recovered) mid-run, not report a failure."""
+
+    def test_watchdog_stops_gracefully_when_worktree_vanishes(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            wt = tmp / "repo" / ".worktrees" / "TASK-GW"
+            wt.mkdir(parents=True)
+            for cmd in (
+                ["git", "init"],
+                ["git", "config", "user.email", "t@example.com"],
+                ["git", "config", "user.name", "T"],
+                ["git", "commit", "--allow-empty", "-m", "init"],
+            ):
+                subprocess.run(cmd, cwd=wt, check=True, capture_output=True)
+
+            mock_opencode = tmp / "mock-opencode"
+            mock_opencode.write_text(
+                "#!/usr/bin/env bash\n"
+                'rm -rf "$(dirname "$0")/repo/.worktrees/TASK-GW"\n'
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            mock_opencode.chmod(mock_opencode.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+            env = dict(os.environ)
+            env["HOME"] = str(tmp)
+            env["AMASE_GUI_TAB"] = "0"
+            env["OPENCODE_BIN"] = str(mock_opencode)
+            result = subprocess.run(
+                ["bash", str(DISPATCH_SCRIPT), str(wt), "implement the task", "opencode/mock-model"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("Stopping watchdog", result.stdout)
+            self.assertFalse((tmp / "repo" / ".amase" / "failures").exists())
 
 
 if __name__ == "__main__":
