@@ -157,14 +157,19 @@ def run_research(
         )
         duration = int(time.time() - t0)
         usage = get_last_usage()
-        record_telemetry(
-            "research",
-            duration,
-            usage.get("tokens_in", 0),
-            usage.get("tokens_out", 0),
-            usage.get("model") or selected_model or "auto",
-            {"query": query[:60]},
-        )
+        try:
+            record_telemetry(
+                repo_dir,
+                task_id="RESEARCH",
+                role="researcher",
+                model=usage.get("model") or selected_model or "auto",
+                duration_seconds=duration,
+                tokens_in=usage.get("tokens_in", 0),
+                tokens_out=usage.get("tokens_out", 0),
+                status="researched",
+            )
+        except Exception:
+            pass
         if result and result.strip():
             return result.strip()[:2048]
     except Exception:
