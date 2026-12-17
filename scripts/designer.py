@@ -7,15 +7,17 @@ Powered by UI/UX Pro Max design intelligence skill.
 """
 import os
 import sys
-import json
+import time
 import subprocess
-import urllib.request
 
-LITELLM_URL = os.getenv("LITELLM_URL", "http://localhost:4000/v1/chat/completions")
-API_KEY = os.getenv("LITELLM_API_KEY") or os.getenv("LITELLM_MASTER_KEY", "")
-MODEL = os.getenv("DESIGNER_MODEL", "designer-fleet")
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 ORCHESTRATOR_ROOT = os.path.dirname(SCRIPTS_DIR)
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+from fleet import query_fleet, get_last_usage
+from telemetry import record as record_telemetry
+
+MODEL = os.getenv("DESIGNER_MODEL", "")
 SKILL_SEARCH = os.path.join(ORCHESTRATOR_ROOT, "skills", "ui-ux-pro-max", "scripts", "search.py")
 
 def get_design_intelligence(query="browser extension developer tool dark mode dashboard"):
@@ -88,30 +90,37 @@ Evaluate & Specify:
 4. Actionable Task Specs: Provide concrete specifications for engineering backlog tasks (e.g. TASK-DS-01).
 """
 
-    payload = {
-        "model": MODEL,
-        "messages": [
-            {"role": "system", "content": designer_prompt},
-            {"role": "user", "content": user_prompt}
-        ],
-        "temperature": 0.2,
-        "max_tokens": 1200
-    }
-
+    t0 = time.time()
     try:
-        req = urllib.request.Request(
-            LITELLM_URL,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Authorization": f"Bearer {API_KEY}",
-                "Content-Type": "application/json"
-            }
+        result = query_fleet(
+            user_prompt,
+            system_prompt=designer_prompt,
+            model_hint=MODEL,
+            title="AMASE: Designer",
+            role="designer",
         )
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            result = data["choices"][0]["message"]["content"]
-            print(result)
-            return result
+        duration = int(time.time() - t0)
+        usage = get_last_usage()
+
+        if not result:
+            return None
+
+        try:
+            record_telemetry(
+                target_dir,
+                task_id="DESIGN",
+                role="designer",
+                model=usage.get("model") or MODEL or "auto",
+                duration_seconds=duration,
+                tokens_in=usage.get("tokens_in", 0),
+                tokens_out=usage.get("tokens_out", 0),
+                status="reviewed",
+            )
+        except Exception:
+            pass
+
+        print(result)
+        return result
     except Exception as e:
         print(f"[-] Designer UX review failed: {e}", file=sys.stderr)
         return None
