@@ -7,10 +7,10 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-172: PM Discovery-First Recommendation Prompt**
-  - **Goal:** Add discovery-first PM prompting that injects a capped Accepted Decisions slice from .amase/discovery.md alongside existing status scope files and backlog signals and requires a concise plain-language proportionate recommendation combining options when useful without imposing DDD ceremony or mandatory specs or ADRs for small work while treating content-factory only as a regression example.
-  - **Files:** personas/pm.md, scripts/pm.py
-  - **Criteria:** grep -q ACCEPTED scripts/pm.py && grep -qi proportionate personas/pm.md && python3 -m py_compile scripts/pm.py && python3 -m unittest tests.test_pm
+- [ ] **TASK-175: Inject Capped ACCEPTED Decisions Slice Into PM Prompt Context**
+  - **Goal:** Add a capped ACCEPTED decisions slice from `.amase/discovery.md` to the PM context alongside status, scope, files, and backlog signals in both decomposition and split prompts.
+  - **Files:** scripts/pm.py, tests/test_pm.py
+  - **Criteria:** grep -q ACCEPTED scripts/pm.py && python3 -m py_compile scripts/pm.py && python3 -m unittest tests.test_pm
 
 - [ ] **TASK-173: Goal-Traceable PM Tasks With Dependencies**
   - **Goal:** Extend PM task output and validation with backward-compatible Traces and Depends fields and an optional one-line Decision field for important accepted decisions so each task is goal-traceable and sequencing is explicit after TASK-172.
