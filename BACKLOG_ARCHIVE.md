@@ -855,3 +855,8 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Derive each `TASK-ENG-XX` identifier in `format_scout_tasks` from the incident grouping key (signature + script) rather than a per-invocation counter that restarts at 01, so re-running Scout while an incident stays pending does not regenerate an already-filed task ID or alias a different signature to an existing backlog entry (`Priority`: `P2`, `Confidence`: `HIGH`, `Evidence`: `scripts/engine_incident.py:92`)
   - **Files:** scripts/engine_incident.py, tests/test_engine_incident.py
   - **Criteria:** `python3 -m py_compile scripts/engine_incident.py && python3 -m unittest tests.test_engine_incident && .amase/test-gate.sh` exits 0, with tests proving repeated formatting of the same pending incident yields the same ID and that two distinct signatures never share an ID
+
+- [x] **TASK-180: Make Worker Fleet Exhaustion Fail Loudly With a Verifiable Syntax Check**
+  - **Goal:** Replace the vacuous `py_compile ... || bash -n ...` check for `scripts/dispatch-worker.sh` with a plain `bash -n` that fails on syntax errors, so a broken dispatcher cannot hide behind `FLEET_EXHAUSTED` (`Priority`: `P0`, `Confidence`: `MEDIUM`, `Evidence`: `scripts/dispatch-worker.sh:450`, `scripts/dispatch-worker.sh:697`)
+  - **Files:** scripts/dispatch-worker.sh, tests/test_dispatch_worker.py
+  - **Criteria:** `bash -n scripts/dispatch-worker.sh && python3 -m unittest tests.test_dispatch_worker && .amase/test-gate.sh` exits 0, with the test asserting that `bash -n` on a deliberately broken copy of the script exits non-zero
