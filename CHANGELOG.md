@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - fix(TASK-184): capture worker runner PID and exit status from timeout
 - fix(TASK-ENG-9F6C59DA): harden dispatch worktree validation, commit detection, and auto-commit failure handling
 - fix(TASK-186): match researcher telemetry.record call to telemetry.record signature
+- fix(TASK-189): align legacy worktree pre-commit guard with red-zone and type-bypass rules
 
 ## [4.0.1] - 2026-12-17
 ### Fixed
