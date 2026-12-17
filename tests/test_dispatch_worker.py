@@ -136,6 +136,60 @@ class TestQuotaRecordScope(unittest.TestCase):
 
 
 
+class TestWorktreeValidation(unittest.TestCase):
+    """TASK-ENG-9F6C59DA: invalid worktrees fail fast as WORKTREE_INVALID, not FLEET_EXHAUSTED."""
+
+    def _dispatch(self, worktree: Path, tmp: Path) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ)
+        env["HOME"] = str(tmp)
+        return subprocess.run(
+            ["bash", str(DISPATCH_SCRIPT), str(worktree), "do the task"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+
+    def _incidents(self, tmp: Path) -> str:
+        incident_file = tmp / ".amase" / "engine_issues.jsonl"
+        return incident_file.read_text(encoding="utf-8") if incident_file.exists() else ""
+
+    def test_missing_worktree_fails_fast_without_fleet_exhausted(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            result = self._dispatch(tmp / "missing-worktree", tmp)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("does not exist", result.stderr)
+            incidents = self._incidents(tmp)
+            self.assertIn("WORKTREE_INVALID", incidents)
+            self.assertNotIn("FLEET_EXHAUSTED", incidents)
+
+    def test_nested_worktree_refused_before_dispatch(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            nested = tmp / "repo" / ".worktrees" / "TASK-01" / ".worktrees" / "TASK-01"
+            nested.mkdir(parents=True)
+            result = self._dispatch(nested, tmp)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("Refusing nested dispatch", result.stderr)
+            incidents = self._incidents(tmp)
+            self.assertIn("WORKTREE_INVALID", incidents)
+            self.assertNotIn("FLEET_EXHAUSTED", incidents)
+
+    def test_non_git_directory_refused_before_dispatch(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            plain = tmp / "not-a-repo"
+            plain.mkdir()
+            result = self._dispatch(plain, tmp)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("not a git repository", result.stderr)
+            incidents = self._incidents(tmp)
+            self.assertIn("WORKTREE_INVALID", incidents)
+            self.assertNotIn("FLEET_EXHAUSTED", incidents)
+
+
 class TestRunnerPipelineCapture(unittest.TestCase):
     """TASK-184: runner PID/exit status must come from timeout/runner, not tee/filter."""
 
