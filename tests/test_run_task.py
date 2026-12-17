@@ -322,6 +322,73 @@ class TestRunTaskRetryAndSplit(unittest.TestCase):
         wt_skills_ui = os.path.join(self.repo_dir, ".worktrees", "TASK-UI-01", ".agents", "skills")
         self.assertTrue(os.path.isdir(os.path.join(wt_skills_ui, "ui-ux-pro-max")))
 
+    def _create_worktree(self, task_id):
+        res = subprocess.run(
+            [RUN_TASK, "--repo", self.repo_dir, "--task", task_id],
+            env=self._env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        wt = os.path.join(self.repo_dir, ".worktrees", task_id)
+        self.assertTrue(os.path.isdir(wt))
+        return wt
+
+    def _git_in_worktree(self, wt, *args):
+        return subprocess.run(
+            ["git", *args],
+            cwd=wt,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def _stage_in_worktree(self, wt, relpath, content, force=False):
+        target = os.path.join(wt, relpath)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as f:
+            f.write(content)
+        cmd = ["add"]
+        if force:
+            cmd.append("-f")
+        cmd.append(relpath)
+        staged = self._git_in_worktree(wt, *cmd)
+        self.assertEqual(staged.returncode, 0, staged.stdout + staged.stderr)
+
+    def test_legacy_hook_blocks_env_files(self):
+        wt = self._create_worktree("TASK-89")
+        self._stage_in_worktree(wt, ".env", "API_KEY=secret\n", force=True)
+        blocked = self._git_in_worktree(wt, "commit", "-m", "stage env")
+        self.assertNotEqual(blocked.returncode, 0, blocked.stdout + blocked.stderr)
+        self.assertIn("BLOCKED", blocked.stderr)
+        self.assertIn(".env", blocked.stderr)
+
+        self._git_in_worktree(wt, "reset", "HEAD", ".env")
+        self._stage_in_worktree(wt, ".env.production", "API_KEY=secret\n", force=True)
+        blocked_variant = self._git_in_worktree(wt, "commit", "-m", "stage env variant")
+        self.assertNotEqual(blocked_variant.returncode, 0, blocked_variant.stdout + blocked_variant.stderr)
+        self.assertIn("BLOCKED", blocked_variant.stderr)
+
+    def test_legacy_hook_blocks_type_bypasses_including_svelte(self):
+        wt = self._create_worktree("TASK-88")
+        self._stage_in_worktree(wt, "src/App.svelte", "<script>const x = getX() as any;</script>\n")
+        blocked_as_any = self._git_in_worktree(wt, "commit", "-m", "stage as any")
+        self.assertNotEqual(blocked_as_any.returncode, 0, blocked_as_any.stdout + blocked_as_any.stderr)
+        self.assertIn("BLOCKED", blocked_as_any.stderr)
+
+        self._git_in_worktree(wt, "reset", "HEAD")
+        self._stage_in_worktree(wt, "src/View.svelte", "<!-- @ts-ignore -->\n<p>x</p>\n")
+        blocked_ts_ignore = self._git_in_worktree(wt, "commit", "-m", "stage ts-ignore")
+        self.assertNotEqual(blocked_ts_ignore.returncode, 0, blocked_ts_ignore.stdout + blocked_ts_ignore.stderr)
+        self.assertIn("BLOCKED", blocked_ts_ignore.stderr)
+
+    def test_legacy_hook_allows_clean_staged_file(self):
+        wt = self._create_worktree("TASK-87")
+        self._stage_in_worktree(wt, "src/clean.ts", "export const answer: number = 42;\n")
+        committed = self._git_in_worktree(wt, "commit", "-m", "clean change")
+        self.assertEqual(committed.returncode, 0, committed.stdout + committed.stderr)
+
     def test_deduplicates_existing_worktree_skills_dir(self):
         caveman_dir = os.path.join(self.repo_dir, "skills", "caveman")
         os.makedirs(caveman_dir, exist_ok=True)
