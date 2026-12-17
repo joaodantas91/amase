@@ -1,1 +1,1 @@
-- [INFO] CHANGELOG.md:24 — Entry "fix(TASK-182): align token_audit pruning with prune-prompt nocompress preservation"
+Core invariants verified clean
