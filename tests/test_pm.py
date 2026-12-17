@@ -729,5 +729,80 @@ class TestProjectManager(unittest.TestCase):
         self.assertNotIn("Huge deferred block", prompt)
 
 
+    def test_accepted_decisions_slice_injected_capped_in_decomposition_and_split_prompts(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            amase_dir = os.path.join(tmpdir, ".amase")
+            os.makedirs(amase_dir, exist_ok=True)
+            backlog_path = os.path.join(tmpdir, "BACKLOG.md")
+            discovery_path = os.path.join(amase_dir, "discovery.md")
+            with open(backlog_path, "w", encoding="utf-8") as f:
+                f.write("- [x] **TASK-01: Init**\n")
+            with open(discovery_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Discovery\n\n"
+                    "## Active Proposals\n"
+                    "- [PROPOSED] **Unreviewed idea**\n"
+                    "  - **Goal:** Should stay out of PM context.\n\n"
+                    "## ACCEPTED Decisions\n"
+                    "- [ACCEPTED] **Use TOON lists for prompts**\n"
+                    "  - **Rationale:** Keeps context compact.\n"
+                    "- [ACCEPTED] **Keep worker tabs visible by default**\n"
+                    "  - **Rationale:** Human oversight.\n\n"
+                    "## Deferred Items\n"
+                    "- [DEFERRED] **DEFER-01: Deferred item**\n"
+                )
+            task_block = (
+                "- [ ] **TASK-02: Oversized failed task**\n"
+                "  - **Goal:** Split this task.\n"
+                "  - **Files:** scripts/pm.py\n"
+                "  - **Criteria:** exit 0"
+            )
+            with patch("pm.scout.list_repo_files", return_value=["scripts/pm.py", "tests/test_pm.py"]):
+                decomp_prompt = pm.build_decomposition_prompt(
+                    "Plan next slice",
+                    backlog_path=backlog_path,
+                    repo_dir=tmpdir,
+                )
+                split_prompt = pm.build_split_prompt(
+                    task_block,
+                    backlog_path=backlog_path,
+                    repo_dir=tmpdir,
+                )
+
+            for prompt in (decomp_prompt, split_prompt):
+                self.assertIn("ACCEPTED DECISIONS (.amase/discovery.md):", prompt)
+                self.assertIn("[ACCEPTED] **Use TOON lists for prompts**", prompt)
+                self.assertIn("[ACCEPTED] **Keep worker tabs visible by default**", prompt)
+                self.assertNotIn("Unreviewed idea", prompt)
+                self.assertNotIn("DEFER-01", prompt)
+
+            # Cap oversized accepted slices while keeping the most recent decisions
+            long_discovery = os.path.join(amase_dir, "discovery_long.md")
+            with open(long_discovery, "w", encoding="utf-8") as f:
+                f.write(
+                    "## Accepted Decisions\n"
+                    "- [ACCEPTED] **Oldest decision**\n"
+                    f"  - **Rationale:** {'x' * 1200}\n"
+                    "- [ACCEPTED] **Newest decision**\n"
+                    "  - **Rationale:** Keep recent context bounded.\n"
+                )
+            slice_text = pm._extract_accepted_decisions(
+                discovery_path=long_discovery,
+                repo_dir=tmpdir,
+            )
+            self.assertLessEqual(len(slice_text), pm.ACCEPTED_DECISIONS_MAX_CHARS)
+            self.assertIn("Newest decision", slice_text)
+
+            # Missing discovery file yields no accepted section
+            with patch("pm.scout.list_repo_files", return_value=["scripts/pm.py"]):
+                missing_prompt = pm.build_decomposition_prompt(
+                    "Plan next slice",
+                    backlog_path=backlog_path,
+                    discovery_path=os.path.join(tmpdir, "no-such-discovery.md"),
+                    repo_dir=tmpdir,
+                )
+            self.assertNotIn("ACCEPTED DECISIONS", missing_prompt)
+
+
 if __name__ == "__main__":
     unittest.main()

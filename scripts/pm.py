@@ -22,6 +22,7 @@ import status as status_mod
 from telemetry import record as record_telemetry
 
 MODEL = os.getenv("PM_MODEL", "")
+ACCEPTED_DECISIONS_MAX_CHARS = 800
 
 
 def _resolve_task_state_dir(
@@ -123,6 +124,80 @@ def format_toon_list(name: str, items: list[str], delimiter: str = "\t") -> str:
     return f"{name}[{len(cleaned)}]: {delimiter.join(cleaned)}"
 
 
+def _accepted_marker_blocks(lines: list[str]) -> list[str]:
+    """Collect [ACCEPTED] decision entries with their indented detail lines."""
+    blocks: list[str] = []
+    idx = 0
+    while idx < len(lines):
+        if not re.search(r"\[ACCEPTED\]", lines[idx], flags=re.IGNORECASE):
+            idx += 1
+            continue
+        block = [lines[idx].rstrip()]
+        end = idx + 1
+        while end < len(lines) and lines[end].startswith((" ", "\t")):
+            block.append(lines[end].rstrip())
+            end += 1
+        blocks.append("\n".join(block).strip())
+        idx = end
+    return [block for block in blocks if block]
+
+
+def _accepted_heading_section(lines: list[str]) -> str:
+    """Return body lines under an 'ACCEPTED' markdown heading, if present."""
+    heading_re = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+    for idx, line in enumerate(lines):
+        match = heading_re.match(line.strip())
+        if not match:
+            continue
+        level = len(match.group(1))
+        title = match.group(2).lower()
+        if "accepted" not in title and "decision" not in title:
+            continue
+        body: list[str] = []
+        for following in lines[idx + 1:]:
+            next_heading = heading_re.match(following.strip())
+            if next_heading and len(next_heading.group(1)) <= level:
+                break
+            body.append(following.rstrip())
+        section = "\n".join(body).strip()
+        if section:
+            return section
+    return ""
+
+
+def _extract_accepted_decisions(
+    discovery_path: str = "",
+    repo_dir: str = ".",
+    max_chars: int = ACCEPTED_DECISIONS_MAX_CHARS,
+) -> str:
+    """Extract a capped ACCEPTED decisions slice from .amase/discovery.md."""
+    path = discovery_path or os.path.join(repo_dir, ".amase", "discovery.md")
+    raw = scout._read_slice(path, max_chars=50000)
+    if not raw:
+        return ""
+    lines = raw.splitlines()
+
+    blocks = _accepted_marker_blocks(lines)
+    if blocks:
+        text = "\n".join(blocks)
+        if len(text) > max_chars:
+            kept: list[str] = []
+            for block in reversed(blocks):
+                candidate = "\n".join([block] + kept)
+                if len(candidate) > max_chars:
+                    break
+                kept.insert(0, block)
+            text = "\n".join(kept) if kept else blocks[-1][-max_chars:]
+        return text
+
+    section = _accepted_heading_section(lines)
+    if not section:
+        return ""
+    if len(section) > max_chars:
+        return section[-max_chars:]
+    return section
+
+
 def collect_status_summary(repo_dir: str, status_input: str = "") -> str:
     """Resolve status context from explicit text/file or live repository inspection."""
     if status_input:
@@ -154,6 +229,10 @@ def _collect_prompt_context(
     scope = scout._read_slice(scope_path, max_chars=1500)
     full_backlog = scout._read_slice(backlog_path, max_chars=200000)
     status_summary = collect_status_summary(repo_dir, status_input)
+    accepted_decisions = _extract_accepted_decisions(
+        discovery_path=discovery_path,
+        repo_dir=repo_dir,
+    )
 
     next_num = next_task_number(full_backlog, backlog_path=backlog_path, repo_dir=repo_dir)
     existing_titles = scout.extract_all_backlog_titles(full_backlog)
@@ -174,6 +253,10 @@ def _collect_prompt_context(
         if scope else ""
     )
     status_section = f"\nPROJECT STATUS: {status_summary}\n" if status_summary else ""
+    decisions_section = (
+        f"\nACCEPTED DECISIONS (.amase/discovery.md):\n{accepted_decisions}\n"
+        if accepted_decisions else ""
+    )
     files_toon = format_toon_list("files", files)
     files_section = (
         f"\nEXISTING REPOSITORY FILES (via git ls-files):\n{files_toon}\n"
@@ -185,7 +268,7 @@ def _collect_prompt_context(
         if titles_toon else ""
     )
     backlog_section = f"\nRECENT BACKLOG:\n{backlog_tail}\n" if backlog_tail else ""
-    context_sections = f"{status_section}{scope_section}{files_section}{existing_section}{backlog_section}"
+    context_sections = f"{status_section}{scope_section}{decisions_section}{files_section}{existing_section}{backlog_section}"
     return next_num, context_sections
 
 
