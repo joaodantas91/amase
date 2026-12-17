@@ -234,12 +234,25 @@ def main():
         concurrency = cfg.get("concurrency", "sequential")
         if isinstance(concurrency, dict):
             concurrency = concurrency.get("mode", "sequential")
-        tier = cfg.get("model_tier", "free")
+        routing = cfg.get("routing") if isinstance(cfg.get("routing"), dict) else {}
+        prefer = routing.get("prefer", "free")
+        allow_tiers = routing.get("allow_tiers") or []
+        routing_label = prefer
+        if allow_tiers:
+            routing_label += f" (tiers: {', '.join(str(t) for t in allow_tiers)})"
+        configured_roles = cfg.get("persona_routing") if isinstance(cfg.get("persona_routing"), dict) else {}
+        explicit_count = sum(1 for ids in configured_roles.values() if isinstance(ids, list) for _ in ids)
+        model_overrides = len(cfg.get("models")) if isinstance(cfg.get("models"), dict) else 0
 
-        print(f"  {BOLD}{'Governance:':<20}{RESET} {GREEN}Ready (schema v{sver}){RESET}")
+        if sver == 3:
+            gov_label = f"{GREEN}Ready (schema v{sver}){RESET}"
+        else:
+            gov_label = f"{YELLOW}Outdated (schema v{sver}; requires v3){RESET}"
+        print(f"  {BOLD}{'Governance:':<20}{RESET} {gov_label}")
         print(f"  {BOLD}{'Execution Mode:':<20}{RESET} {mode}")
         print(f"  {BOLD}{'Concurrency:':<20}{RESET} {concurrency}")
-        print(f"  {BOLD}{'Model Tier:':<20}{RESET} {tier}")
+        print(f"  {BOLD}{'Model Routing:':<20}{RESET} {routing_label}")
+        print(f"  {BOLD}{'Model Catalog:':<20}{RESET} {explicit_count} explicit persona entries, {model_overrides} metadata overrides")
     else:
         print(f"  {BOLD}{'Governance:':<20}{RESET} {YELLOW}Not initialized (run 'amase init'){RESET}")
 
@@ -257,8 +270,10 @@ def main():
             print(f"  {BOLD}{'Next Active Task:':<20}{RESET} {CYAN}{next_task}{RESET}")
         else:
             print(f"  {BOLD}{'Next Active Task:':<20}{RESET} {GREEN}Backlog exhausted (Scout expansion active){RESET}")
-    else:
+    elif not os.path.exists(os.path.join(target_dir, "BACKLOG.md")):
         print(f"  {BOLD}{'Backlog:':<20}{RESET} {YELLOW}No BACKLOG.md found{RESET}")
+    else:
+        print(f"  {BOLD}{'Backlog:':<20}{RESET} {YELLOW}No pending tasks in BACKLOG.md{RESET}")
 
     # 5. Active Worktrees
     wts = get_active_worktrees(target_dir)

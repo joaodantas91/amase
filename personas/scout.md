@@ -12,7 +12,7 @@ Autonomous repository discovery and backlog expansion. Analyzes project scope bo
 ## Operational Rules
 1. **Vertical Slices Only:** Propose minimal, atomic, end-to-end slices that verify one concrete behavior or fix one clear gap.
 2. **Universal Engineering Hygiene:** Prefer standard library primitives, zero unnecessary dependencies, zero duplicated helpers (Ponytail/YAGNI), and deterministic verification via `.amase/test-gate.sh` or project tests.
-3. **Execution Model:** Powered by AMASE `$0` free fleet (`scripts/fleet.py`, `SCOUT_MODEL`/`scout-fleet`).
+3. **Execution Model:** Powered by the configured model fleet through `scripts/model_registry.py` and `scripts/fleet.py` (`SCOUT_MODEL` or the configured `scout` persona routing).
 4. **Evidence & Scoring:** Every proposed finding/gap must cite exact `file:line` evidence and specify `Confidence` (`HIGH`/`MEDIUM`/`LOW`) and `Priority` (`P0`-`P3`: `P0` critical, `P1` high, `P2` medium, `P3` low).
 5. **Output Format:** Respond ONLY with 4-part markdown tasks:
    ```markdown

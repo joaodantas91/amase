@@ -19,7 +19,7 @@ if SCRIPTS_DIR not in sys.path:
 from fleet import query_fleet, get_last_usage
 from telemetry import record as record_telemetry
 
-MODEL = os.getenv("SENTINEL_MODEL", "sentinel-fleet")
+MODEL = os.getenv("SENTINEL_MODEL", "")
 
 AUDIT_PATH = os.path.join(ORCHESTRATOR_ROOT, "AUDIT.md")
 BACKLOG_PATH = os.path.join(ORCHESTRATOR_ROOT, "BACKLOG.md")
@@ -189,6 +189,7 @@ def run_audit(
             system_prompt=sentinel_prompt,
             model_hint=MODEL,
             title="AMASE: Sentinel",
+            role="sentinel",
         )
         duration = int(time.time() - t0)
         usage = get_last_usage()
@@ -205,7 +206,7 @@ def run_audit(
                 target_dir,
                 task_id="AUDIT",
                 role="sentinel",
-                model=usage.get("model") or MODEL,
+                model=usage.get("model") or MODEL or "auto",
                 duration_seconds=duration,
                 tokens_in=usage.get("tokens_in", 0),
                 tokens_out=usage.get("tokens_out", 0),

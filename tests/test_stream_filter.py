@@ -192,38 +192,19 @@ class TestStreamFilter(unittest.TestCase):
             self.assertEqual(hb_res.returncode, 0, hb_res.stderr)
             self.assertEqual(hb_res.stdout.strip(), "[done] ok (3.0s)")
 
-    def test_dispatch_worker_and_fleet_use_live_pro_model_and_hydrogen_fallback(self):
+    def test_dispatch_worker_uses_model_registry_and_runner_adapters(self):
         dispatch_path = os.path.join(SCRIPTS_DIR, "dispatch-worker.sh")
         with open(dispatch_path, "r", encoding="utf-8") as f:
             dispatch_src = f.read()
 
         self.assertNotIn("gemini-3.8-flash", dispatch_src)
-        self.assertIn("fleet.get_models()", dispatch_src)
-        self.assertIn("agy/gemini-4-hydrogen-medium", dispatch_src)
-        self.assertIn("agy/gemini-4-hydrogen-low", dispatch_src)
+        self.assertNotIn("PRO_MODELS", dispatch_src)
+        self.assertNotIn("get_pro_models", dispatch_src)
+        self.assertIn("model_registry.py", dispatch_src)
+        self.assertIn("resolve --role", dispatch_src)
+        self.assertIn("runner --model", dispatch_src)
         self.assertIn("stream_filter.py", dispatch_src)
         self.assertIn("--last-activity", dispatch_src)
-
-        with patch.dict(os.environ, {"AMASE_MODEL_TIER": "pro", "AGY_BIN": "/bin/true"}):
-            with patch("fleet.get_models", return_value=list(fleet.FREE_MODELS)):
-                with patch("fleet.subprocess.run") as mock_run:
-                    mock_run.return_value = subprocess.CompletedProcess(
-                        args=[], returncode=0, stdout="ok", stderr=""
-                    )
-                    out = fleet.query_fleet("ping")
-                    self.assertEqual(out, "ok")
-                    cmd = mock_run.call_args[0][0]
-                    self.assertIn("gemini-4-hydrogen-low", cmd)
-
-            with patch("fleet.get_models", return_value=["agy/gemini-4-hydrogen-high", "opencode/beam-free"]):
-                with patch("fleet.subprocess.run") as mock_run:
-                    mock_run.return_value = subprocess.CompletedProcess(
-                        args=[], returncode=0, stdout="ok", stderr=""
-                    )
-                    out = fleet.query_fleet("ping")
-                    self.assertEqual(out, "ok")
-                    cmd = mock_run.call_args[0][0]
-                    self.assertIn("gemini-4-hydrogen-high", cmd)
 
     def test_emits_activity_heartbeat_during_sustained_active_generation(self):
         active_chunk = json.dumps({
@@ -264,35 +245,21 @@ class TestStreamFilter(unittest.TestCase):
         self.assertIn("MAX_SECONDS=800", dispatch_src)
         self.assertIn("STALL_SECONDS\" -ge 150", dispatch_src)
         self.assertNotIn("STALL_SECONDS\" -ge 90", dispatch_src)
-        self.assertIn('"event":"error"|"status":"error"', dispatch_src)
+        self.assertIn("QUOTA_PATTERN='Free usage limit reached|rate_limit_exceeded", dispatch_src)
+        self.assertIn('"event":"error"', dispatch_src)
 
-    def test_dispatch_worker_prioritizes_hydrogen_low_first(self):
+    def test_dispatch_worker_has_no_hardcoded_model_fleet(self):
         dispatch_path = os.path.join(SCRIPTS_DIR, "dispatch-worker.sh")
         with open(dispatch_path, "r", encoding="utf-8") as f:
             dispatch_src = f.read()
 
-        low_idx = dispatch_src.index('"agy/gemini-4-hydrogen-low"')
-        med_idx = dispatch_src.index('"agy/gemini-4-hydrogen-medium"')
-        self.assertLess(low_idx, med_idx)
-        self.assertIn('PRO_MODELS=("agy/gemini-4-hydrogen-low" "${PRO_MODELS[@]}")', dispatch_src)
-
-        bash_check = """
-set -euo pipefail
-PRO_MODELS=("agy/gemini-4-hydrogen-medium" "agy/gemini-4-hydrogen-low")
-PRO_MODELS=("agy/gemini-4-hydrogen-low" "${PRO_MODELS[@]}")
-FLEET_MODELS=("${PRO_MODELS[@]}" "opencode/beam-free")
-UNIQUE_FLEET=()
-for m in "${FLEET_MODELS[@]}"; do
-  [[ "$m" != opencode/* && "$m" != */* ]] && m="opencode/$m"
-  [[ " ${UNIQUE_FLEET[*]} " =~ " ${m} " ]] || UNIQUE_FLEET+=("$m")
-done
-printf '%s\\n' "${UNIQUE_FLEET[@]}"
-"""
-        res = subprocess.run(["bash", "-c", bash_check], capture_output=True, text=True, check=True)
-        self.assertEqual(
-            res.stdout.strip().splitlines(),
-            ["agy/gemini-4-hydrogen-low", "agy/gemini-4-hydrogen-medium", "opencode/beam-free"],
-        )
+        self.assertNotIn("agy/gemini-4-hydrogen-low", dispatch_src)
+        self.assertNotIn("nvidia/nvidia/nemotron", dispatch_src)
+        self.assertNotIn("opencode/beam-free", dispatch_src)
+        self.assertNotIn("opencode/flint-40b-free", dispatch_src)
+        self.assertIn('AGY_BIN="${AGY_BIN:-', dispatch_src)
+        self.assertIn('OPENCODE_BIN="${OPENCODE_BIN:-', dispatch_src)
+        self.assertNotIn("/home/joao", dispatch_src)
 
 
 if __name__ == "__main__":

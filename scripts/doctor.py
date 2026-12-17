@@ -185,17 +185,55 @@ def check_governance(target_dir, heal=False):
     if not os.path.exists(test_gate):
         missing.append("test-gate.sh")
 
-    if heal or missing or schema_ver < 2:
+    if schema_ver != 3:
+        if os.path.exists(config_file):
+            return (
+                "WARN",
+                f"Unsupported config schema v{schema_ver}; AMASE requires schema v3. Back up config.json "
+                "and recreate governance with 'amase init' (no automatic v2 migration).",
+            )
         if heal:
             init_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "init-project.sh")
             if os.path.exists(init_script):
                 subprocess.run([init_script, target_dir, "--heal"], capture_output=True, text=True)
-                return "PASS", "Project governance auto-healed to schema v2 (config.json, scope.md, test-gate.sh)"
-        if missing or schema_ver < 2:
-            detail = f"Outdated/incomplete governance (schema v{schema_ver}, missing: {missing or 'none'}). Run 'amase doctor --heal' to update."
-            return "WARN", detail
+                return "PASS", "Project governance auto-healed to schema v3 (config.json, scope.md, test-gate.sh)"
+        return "WARN", f"Outdated/incomplete governance (schema v{schema_ver}, missing: {missing or 'none'}). Run 'amase doctor --heal' to update."
+
+    if missing:
+        if heal:
+            init_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "init-project.sh")
+            if os.path.exists(init_script):
+                subprocess.run([init_script, target_dir, "--heal"], capture_output=True, text=True)
+                return "PASS", "Project governance auto-healed to schema v3 (config.json, scope.md, test-gate.sh)"
+        return "WARN", f"Incomplete governance (schema v{schema_ver}, missing: {missing}). Run 'amase doctor --heal' to repair."
 
     return "PASS", f"Project governance initialized (schema v{schema_ver}: config.json, scope.md, test-gate.sh)"
+
+
+def check_model_routing(target_dir):
+    """Validate configured models against live discovery for the project."""
+    config_file = os.path.join(target_dir, ".amase", "config.json")
+    if not os.path.exists(config_file):
+        return "WARN", "No .amase/config.json found; run 'amase init' first."
+    try:
+        import model_registry
+        cfg = model_registry.load_config(target_dir, require_v3=True)
+    except Exception as exc:
+        return "FAIL", str(exc)
+    try:
+        entries = model_registry.discover_models(cfg, use_cache=True)
+        warnings = model_registry.validate_models(cfg, entries)
+    except Exception as exc:
+        return "WARN", f"Model discovery failed: {exc}"
+    available = sum(1 for e in entries if e.get("source") == "discovered" and e.get("available"))
+    policy = cfg.get("routing") if isinstance(cfg.get("routing"), dict) else {}
+    prefer = policy.get("prefer", "free")
+    if warnings:
+        summary = warnings[0]
+        if len(warnings) > 1:
+            summary += f" (+{len(warnings) - 1} more)"
+        return "WARN", summary
+    return "PASS", f"Model routing valid (policy={prefer}, {available} discovered models available)"
 
 
 def get_health_checks(target_dir, heal=False, orchestrator_dir=None):
@@ -214,6 +252,7 @@ def get_health_checks(target_dir, heal=False, orchestrator_dir=None):
         ("Local Ollama Engine", check_ollama()),
         ("Sleep Inhibition (systemd)", check_systemd_inhibit()),
         ("Project Governance", check_governance(target_dir, heal=heal)),
+        ("Model Routing", check_model_routing(target_dir)),
     ]
 
 

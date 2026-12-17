@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-AMASE Free Fleet Invocation Helper
-Executes prompts against the $0 Free Model Fleet.
+AMASE Model Fleet Invocation Helper
+Executes prompts against the configured routed model fleet.
 Headless, fast, zero GUI tab popups.
 1. Dispatches HTTP requests directly to provider endpoints configured in config/fleet.yaml.
 2. Falls back to direct Groq API if key is present.
@@ -250,47 +250,7 @@ def parse_agy_json_output(raw_output: str) -> tuple[str, int, int]:
     return stripped, 0, 0
 
 
-FREE_MODELS = [
-    "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
-    "openrouter/openrouter/free",
-    "opencode/nemotron-3.5-lightning-free",
-    "opencode/beam-free",
-    "opencode/deepseek-v4.1-flash-free",
-    "opencode/flint-40b-free",
-    "opencode/mimo-v2.6-flash-free",
-]
-
-# Upstream provider shards: distinct backends to prevent rate-limit (429) collisions during parallel execution
-PROVIDER_SHARDS = [
-    "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",  # Shard 1: NVIDIA NIM
-    "opencode/beam-free",                            # Shard 2: Beam / OpenCode
-    "openrouter/openrouter/free",                    # Shard 3: OpenRouter Free
-    "opencode/nemotron-3.5-lightning-free",          # Shard 4: Alternative OpenCode pool
-    "opencode/deepseek-v4.1-flash-free",             # Shard 5: DeepSeek flash pool
-    "kilo/auto-free",                                # Shard 6: Kilo Code Gateway
-    "mistral/mistral-small-latest",                  # Shard 7: Mistral AI
-    "opencode-zen/nemotron-3.5-lightning-free",      # Shard 8: OpenCode Zen HTTP
-]
-
-
-def get_sharded_model(worker_index: int, total_workers: int = 2) -> str:
-    """
-    Return a distinct upstream provider model for a worker in a concurrent batch,
-    ensuring parallel workers do not trigger 429 rate limits against the same API key.
-    """
-    shards = list(PROVIDER_SHARDS)
-    
-    # If local Ollama coder is active, prioritize it as a zero-rate-limit shard
-    ollama_models = get_local_ollama_models()
-    coder_models = [m for m in ollama_models if "coder" in m.lower()]
-    if coder_models:
-        # Insert local Ollama coder into the shard rotation at index 1
-        shards.insert(1, f"ollama/{coder_models[0]}")
-    
-    return shards[worker_index % len(shards)]
-
-
+FREE_MODELS: list[str] = []
 
 def get_local_ollama_models(host: str = OLLAMA_HOST):
     """Check if local Ollama daemon is reachable and return active model names."""
@@ -704,73 +664,200 @@ def query_fleet_yaml(
     return ""
 
 
-DEFAULT_PRO_MODEL = "gemini-4-hydrogen-low"
-
-
-def _resolve_pro_model(model_hint: str = None) -> str:
-    """Resolve the Antigravity Pro model from hint, live get_models(), or default."""
-    if model_hint and model_hint.startswith("agy/"):
-        return model_hint[4:]
+def _fleet_yaml_alias_names() -> set[str]:
+    """Return model group aliases declared in the user fleet.yaml, if any."""
     try:
-        for model in get_models():
-            if model.startswith("agy/"):
-                return model[4:]
-            if model.startswith("gemini-"):
-                return model
+        cfg = load_fleet_config()
+    except Exception:
+        return set()
+    names: set[str] = set()
+    for entry in cfg.get("model_list") or []:
+        if isinstance(entry, dict) and entry.get("model_name"):
+            names.add(str(entry["model_name"]))
+    return names
+
+
+def _query_agy_json(model_id: str, prompt: str, system_prompt: str = "", timeout: int = 60) -> str:
+    """Invoke the agy CLI adapter for a model ID prefixed with 'agy/'."""
+    agy_bin = _resolve_bin("AGY_BIN", "agy", "~/.local/bin/agy")
+    if not (agy_bin and os.path.exists(agy_bin) and os.access(agy_bin, os.X_OK)):
+        return ""
+    pro_model = model_id[4:] if model_id.startswith("agy/") else model_id
+    combined_prompt = f"{system_prompt}\n\n{prompt}" if system_prompt else prompt
+    try:
+        res = subprocess.run(
+            [
+                agy_bin,
+                "-p",
+                combined_prompt,
+                "--model",
+                pro_model,
+                "--mode",
+                "plan",
+                "--disable-slash-commands",
+                "--output-format",
+                "json",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=min(timeout, 45),
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            text, tokens_in, tokens_out = parse_agy_json_output(res.stdout)
+            if text:
+                LAST_USAGE["tokens_in"] = tokens_in
+                LAST_USAGE["tokens_out"] = tokens_out
+                LAST_USAGE["model"] = f"agy/{pro_model}"
+                return text
+    except Exception as exc:
+        sys.stderr.write(f"[-] agy runner query failed for {model_id}: {exc}\n")
+    return ""
+
+
+def _query_opencode_chat(model_id: str, prompt: str, system_prompt: str = "", timeout: int = 60) -> str:
+    """Invoke the OpenCode CLI adapter headlessly for a model ID."""
+    if not (os.path.exists(OPENCODE_BIN) and os.access(OPENCODE_BIN, os.X_OK)):
+        return ""
+    try:
+        import quota_manager
+        available, reason = quota_manager.check_quota(model_id)
+        if not available:
+            sys.stderr.write(f"[-] Skipping {model_id}: {reason}\n")
+            return ""
     except Exception:
         pass
-    return DEFAULT_PRO_MODEL
+    combined_prompt = f"{system_prompt}\n\n{prompt}" if system_prompt else prompt
+    try:
+        res = subprocess.run(
+            [OPENCODE_BIN, "run", "--model", model_id, combined_prompt],
+            capture_output=True,
+            text=True,
+            timeout=min(timeout, 60),
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            LAST_USAGE["tokens_in"] = 0
+            LAST_USAGE["tokens_out"] = 0
+            LAST_USAGE["model"] = model_id
+            return res.stdout.strip()
+        combined_err = f"{res.stderr or ''}\n{res.stdout or ''}"
+        if any(token in combined_err.lower() for token in ("free usage limit reached", "rate_limit_exceeded", "insufficient_quota", "quota exceeded")):
+            try:
+                import quota_manager
+                quota_manager.record_exhaustion(model_id, reason="rate_limit_exceeded")
+            except Exception:
+                pass
+    except Exception as exc:
+        sys.stderr.write(f"[-] OpenCode runner query failed for {model_id}: {exc}\n")
+    return ""
 
 
-def query_fleet(prompt: str, system_prompt: str = "", model_hint: str = None, title: str = "", timeout: int = 60) -> str:
+def _invoke_chat_model(model_id: str, config: dict, prompt: str, system_prompt: str = "", timeout: int = 60) -> str:
+    """Dispatch a single model ID through the adapter matching its declared/discovered runner."""
+    try:
+        import model_registry
+        runner = model_registry.runner_for_model(model_id, config)
+    except Exception:
+        runner = "agy" if model_id.startswith("agy/") else ("ollama" if model_id.startswith("ollama/") else "opencode")
+    if model_id.startswith("agy/"):
+        runner = "agy"
+    elif model_id.startswith("ollama/"):
+        runner = "ollama"
+    if runner == "agy":
+        return _query_agy_json(model_id, prompt, system_prompt=system_prompt, timeout=timeout)
+    if runner == "ollama":
+        allow_local = os.getenv("AMASE_ALLOW_LOCAL_LLM", "0") in ("1", "true", "True") or bool(config.get("allow_local_llm"))
+        if not allow_local:
+            return ""
+        local_model = model_id.split("/", 1)[1] if "/" in model_id else model_id
+        return query_ollama(prompt, system_prompt, model=local_model, timeout=min(timeout, 45))
+    if runner == "opencode":
+        return _query_opencode_chat(model_id, prompt, system_prompt=system_prompt, timeout=timeout)
+    return ""
+
+
+def query_fleet(
+    prompt: str,
+    system_prompt: str = "",
+    model_hint: str = None,
+    title: str = "",
+    timeout: int = 60,
+    role: str = None,
+) -> str:
+    """
+    Query a model through the provider-agnostic runner adapters.
+
+    When the current project has a schema v3 config, persona candidates are
+    resolved from persona_routing + routing policy and executed via each
+    model's declared runner. Legacy fleet.yaml aliases remain supported as an
+    explicit provider catalog.
+    """
+    if model_hint and model_hint.startswith("agy/"):
+        out = _query_agy_json(model_hint, prompt, system_prompt=system_prompt, timeout=timeout)
+        if out:
+            return out
+
+    cfg_path = os.path.join(os.getcwd(), ".amase", "config.json")
+    cfg = None
+    if os.path.exists(cfg_path):
+        try:
+            import model_registry
+            cfg = model_registry.load_config(cfg_path, require_v3=True)
+        except Exception as exc:
+            sys.stderr.write(f"[-] {exc}\n")
+            return ""
+
+    if cfg is not None:
+        try:
+            import model_registry
+            alias_names = _fleet_yaml_alias_names()
+            if model_hint and model_hint in alias_names:
+                out = query_fleet_yaml(
+                    prompt,
+                    system_prompt=system_prompt,
+                    model_hint=model_hint,
+                    timeout=min(timeout, 20),
+                )
+                if out:
+                    return out
+            candidates: list[str] = []
+            if model_hint and model_hint not in alias_names:
+                candidates.append(model_hint)
+            if role:
+                for candidate in model_registry.resolve_candidates(
+                    role,
+                    cfg,
+                    prefer_override=os.getenv("AMASE_ROUTING_PREFER") or None,
+                ):
+                    if candidate not in candidates:
+                        candidates.append(candidate)
+            elif not candidates:
+                for candidate in model_registry.resolve_candidates(
+                    "",
+                    cfg,
+                    prefer_override=os.getenv("AMASE_ROUTING_PREFER") or None,
+                ):
+                    if candidate not in candidates:
+                        candidates.append(candidate)
+            if candidates:
+                for candidate in candidates:
+                    out = _invoke_chat_model(candidate, cfg, prompt, system_prompt=system_prompt, timeout=timeout)
+                    if out:
+                        return out
+                sys.stderr.write("[-] All resolved model candidates failed.\n")
+                return ""
+        except Exception as exc:
+            sys.stderr.write(f"[-] Model routing failed: {exc}\n")
+            return ""
+
+    return _query_fleet_legacy(prompt, system_prompt=system_prompt, model_hint=model_hint, title=title, timeout=timeout)
+
+
+def _query_fleet_legacy(prompt: str, system_prompt: str = "", model_hint: str = None, title: str = "", timeout: int = 60) -> str:
     """
     Query the free model pool with automatic failover across direct YAML provider HTTP,
     direct Groq API, GitHub Models, OpenCode CLI, and Local Ollama.
     Runs headlessly in the background with zero tab popups.
     """
-    # 0. Pro Tier via Antigravity CLI ('agy') when model_tier == 'pro' or model_hint starts with 'agy/'
-    use_pro = os.getenv("AMASE_MODEL_TIER", "").lower() == "pro" or (model_hint and model_hint.startswith("agy/"))
-    if not use_pro:
-        cfg_path = os.path.join(os.getcwd(), ".amase", "config.json")
-        if os.path.exists(cfg_path):
-            try:
-                u_req = urllib.request.Request("file://" + cfg_path)
-                with urllib.request.urlopen(u_req, timeout=5) as cf:
-                    if json.load(cf).get("model_tier") == "pro":
-                        use_pro = True
-            except Exception:
-                pass
-    if use_pro:
-        agy_bin = _resolve_bin("AGY_BIN", "agy", "~/.local/bin/agy")
-        if os.path.exists(agy_bin) and os.access(agy_bin, os.X_OK):
-            pro_model = _resolve_pro_model(model_hint)
-            combined_prompt = f"{system_prompt}\n\n{prompt}" if system_prompt else prompt
-            try:
-                res = subprocess.run(
-                    [
-                        agy_bin,
-                        "-p",
-                        combined_prompt,
-                        "--model",
-                        pro_model,
-                        "--mode",
-                        "plan",
-                        "--disable-slash-commands",
-                        "--output-format",
-                        "json",
-                    ],
-                    capture_output=True, text=True, timeout=min(timeout, 45)
-                )
-                if res.returncode == 0 and res.stdout.strip():
-                    text, tokens_in, tokens_out = parse_agy_json_output(res.stdout)
-                    if text:
-                        LAST_USAGE["tokens_in"] = tokens_in
-                        LAST_USAGE["tokens_out"] = tokens_out
-                        LAST_USAGE["model"] = f"agy/{pro_model}"
-                        return text
-            except Exception as e:
-                sys.stderr.write(f"[-] Agy Pro query failed: {e}\n")
-
     # 1. Direct provider HTTP dispatch from config/fleet.yaml (no localhost proxy)
     yaml_content = query_fleet_yaml(
         prompt,
@@ -836,9 +923,21 @@ def query_fleet(prompt: str, system_prompt: str = "", model_hint: str = None, ti
         if system_prompt:
             combined_prompt = f"{system_prompt}\n\n{prompt}"
 
-        candidate_models = FREE_MODELS
-        if model_hint and model_hint in FREE_MODELS:
-            candidate_models = [model_hint] + [m for m in FREE_MODELS if m != model_hint]
+        candidate_models = []
+        try:
+            import model_registry
+            if model_hint:
+                candidate_models.append(model_hint)
+            for candidate in model_registry.resolve_candidates(
+                "",
+                {},
+                prefer_override=os.getenv("AMASE_ROUTING_PREFER") or None,
+                use_cache=True,
+            ):
+                if candidate not in candidate_models:
+                    candidate_models.append(candidate)
+        except Exception:
+            candidate_models = []
 
         # Check quota manager if available
         try:

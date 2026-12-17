@@ -1,40 +1,60 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "mode": "autonomous",
   "concurrency": "sequential",
-  "model_tier": "pro",
-  "discovery": {
-    "enabled": false,
-    "max_slices": 2
+  "routing": {
+    "prefer": "paid",
+    "allow_tiers": [
+      "paid",
+      "free"
+    ],
+    "allow_fallbacks": true,
+    "max_cost_per_task_usd": null
   },
-  "ui": {
-    "builder_visible_tab": true,
-    "sentinel_visible_tab": true,
-    "headless_analyzers": false,
-    "target_url": ""
+  "models": {
+    "opencode-go/deepseek-v4.1-flash": {
+      "runner": "opencode",
+      "provider": "opencode-go",
+      "tier": "paid",
+      "cost": {
+        "input": 0.15,
+        "output": 0.6
+      },
+      "capabilities": [
+        "coding",
+        "tools"
+      ]
+    }
   },
   "persona_routing": {
     "builder": [
-      "nvidia/nvidia/nemotron-3.5-bolt-e4b",
-      "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
-      "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
-      "openrouter/openrouter/free"
+      "opencode-go/deepseek-v4.1-flash"
     ],
     "pm": [
-      "groq/openai/gpt-oss-120b",
-      "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+      "opencode-go/deepseek-v4.1-flash"
     ],
     "scout": [
-      "groq/openai/gpt-oss-120b",
-      "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+      "opencode-go/deepseek-v4.1-flash"
     ],
     "sentinel": [
-      "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
-      "groq/qwen/qwen3.8-27b"
+      "opencode-go/deepseek-v4.1-flash"
     ],
     "designer": [
-      "groq/openai/gpt-oss-120b",
-      "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+      "opencode-go/deepseek-v4.1-flash"
+    ],
+    "reviewer": [
+      "opencode-go/deepseek-v4.1-flash"
+    ],
+    "researcher": [
+      "opencode-go/deepseek-v4.1-flash"
     ]
+  },
+  "ui": {
+    "builder_visible_tab": true,
+    "target_url": ""
+  },
+  "discovery": {
+    "enabled": true,
+    "max_slices": 2
   }
 }

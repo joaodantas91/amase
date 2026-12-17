@@ -19,7 +19,7 @@ from fleet import get_last_usage, query_fleet
 import scout
 from telemetry import record as record_telemetry
 
-MODEL = os.getenv("RESEARCHER_MODEL", "scout-fleet")
+MODEL = os.getenv("RESEARCHER_MODEL", "")
 
 MANIFEST_FILES = [
     "package.json",
@@ -153,6 +153,7 @@ def run_research(
             system_prompt=system_prompt,
             model_hint=selected_model,
             title="AMASE: Researcher",
+            role="researcher",
         )
         duration = int(time.time() - t0)
         usage = get_last_usage()
@@ -161,7 +162,7 @@ def run_research(
             duration,
             usage.get("tokens_in", 0),
             usage.get("tokens_out", 0),
-            usage.get("model", selected_model),
+            usage.get("model") or selected_model or "auto",
             {"query": query[:60]},
         )
         if result and result.strip():

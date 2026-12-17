@@ -10,16 +10,16 @@ set -euo pipefail
 
 WORKTREE="${1:-}"
 TASK_PROMPT="${2:-}"
-REQUESTED_MODEL="${3:-nvidia/nvidia/nemotron-3.5-lightning-30b-a3b}"
+REQUESTED_MODEL="${3:-}"
 
 if [[ -z "$WORKTREE" || -z "$TASK_PROMPT" ]]; then
   echo "Usage: $0 <worktree-path> <prompt> [model]"
   exit 1
 fi
 
-OPENCODE_BIN="${OPENCODE_BIN:-/home/joao/.bun/bin/opencode}"
-AGY_BIN="$(command -v agy || echo "/home/joao/.local/bin/agy")"
 ORCHESTRATOR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OPENCODE_BIN="${OPENCODE_BIN:-$(command -v opencode || echo "$HOME/.bun/bin/opencode")}"
+AGY_BIN="${AGY_BIN:-$(command -v agy || echo "$HOME/.local/bin/agy")}"
 
 # Universal Terminal Discovery (supports any Linux desktop environment)
 # shellcheck source=scripts/detect-terminal.sh
@@ -29,15 +29,9 @@ TERMINAL_BIN="$TERMINAL_CMD"
 
 # Read config from worktree
 CONFIG_FILE="$WORKTREE/.amase/config.json"
-MODEL_TIER="free"
 BUILDER_VISIBLE_TAB=true
-CONFIGURED_BUILDER_MODELS=()
 if [ -f "$CONFIG_FILE" ]; then
-  MODEL_TIER=$(jq -r '.model_tier // "free"' "$CONFIG_FILE" 2>/dev/null || echo "free")
   BUILDER_VISIBLE_TAB=$(jq -r 'if .ui.builder_visible_tab != null then .ui.builder_visible_tab else true end' "$CONFIG_FILE" 2>/dev/null || echo "true")
-  while IFS= read -r line; do
-    [[ -n "$line" ]] && CONFIGURED_BUILDER_MODELS+=("$line")
-  done < <(jq -r '.persona_routing.builder[]?' "$CONFIG_FILE" 2>/dev/null || true)
 fi
 
 # Default USE_GUI_TAB to 1 when builder_visible_tab is true, TERMINAL_BIN is non-empty, and display is available (unless AMASE_GUI_TAB=0)
@@ -50,61 +44,31 @@ elif [[ "$BUILDER_VISIBLE_TAB" != "false" && "${AMASE_GUI_TAB:-}" == "1" ]]; the
 else
   USE_GUI_TAB=0
 fi
-[[ -n "${AMASE_MODEL_TIER:-}" ]] && MODEL_TIER="$AMASE_MODEL_TIER"
-
-# Ordered $0 Free Fleet (best performers first)
-if [ "${#CONFIGURED_BUILDER_MODELS[@]}" -gt 0 ]; then
-  FLEET_MODELS=(
-    "$REQUESTED_MODEL"
-    "${CONFIGURED_BUILDER_MODELS[@]}"
-    "opencode/nemotron-3.5-lightning-free"
-    "opencode/beam-free"
-  )
-else
-  FLEET_MODELS=(
-    "$REQUESTED_MODEL"
-    "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-    "openrouter/openrouter/free"
-    "opencode/nemotron-3.5-lightning-free"
-    "opencode/beam-free"
-    "opencode/deepseek-v4.1-flash-free"
-    "opencode/flint-40b-free"
-    "opencode/mimo-v2.6-flash-free"
-  )
+# Resolve candidate models via the provider-agnostic registry/routing policy
+ROLE="${AMASE_ROLE:-builder}"
+FLEET_MODELS=()
+if [[ -n "$REQUESTED_MODEL" ]]; then
+  FLEET_MODELS+=("$REQUESTED_MODEL")
 fi
-
-# If pro tier, prepend authenticated Pro models (agy Pro CLI models before free fallbacks)
-if [[ "$MODEL_TIER" == "pro" ]]; then
-  if [[ -x "$AGY_BIN" ]]; then
-    PRO_MODELS=()
-    while IFS= read -r pm; do
-      [[ -n "$pm" ]] && PRO_MODELS+=("$pm")
-    done < <(PYTHONPATH="$ORCHESTRATOR_DIR/scripts" python3 -c "
-import fleet
-print(fleet.get_pro_models())
-" 2>/dev/null || true)
-    if [[ "${#PRO_MODELS[@]}" -eq 0 ]]; then
-      PRO_MODELS=(
-        "agy/gemini-4-hydrogen-low"
-        "agy/gemini-4-hydrogen-medium"
-      )
-    else
-      PRO_MODELS=("agy/gemini-4-hydrogen-low" "${PRO_MODELS[@]}")
-    fi
-    FLEET_MODELS=(
-      "${PRO_MODELS[@]}"
-      "${FLEET_MODELS[@]}"
-    )
-  else
-    FLEET_MODELS=(
-      "openrouter/google/gemini-3.1-pro-preview"
-      "openrouter/anthropic/claude-sonnet-4.6"
-      "${FLEET_MODELS[@]}"
-    )
+if [[ -f "$CONFIG_FILE" ]]; then
+  RESOLVE_ERR="$(mktemp)"
+  if ! RESOLVED_MODELS=$(python3 "$ORCHESTRATOR_DIR/scripts/model_registry.py" --config "$CONFIG_FILE" resolve --role "$ROLE" 2>"$RESOLVE_ERR"); then
+    echo "[-] Model routing resolution failed for role '$ROLE':" >&2
+    cat "$RESOLVE_ERR" >&2 || true
+    rm -f "$RESOLVE_ERR"
+    exit 1
   fi
-  # Pro model resolution now decoupled via fleet.get_pro_models()
-  # Uses fleet.get_models() under the hood for model discovery
+  rm -f "$RESOLVE_ERR"
+  while IFS= read -r resolved_model; do
+    [[ -n "$resolved_model" ]] && FLEET_MODELS+=("$resolved_model")
+  done <<< "$RESOLVED_MODELS"
+elif [[ -z "$REQUESTED_MODEL" ]]; then
+  echo "[-] No project config at $CONFIG_FILE and no explicit model argument provided." >&2
+  exit 1
+fi
+if [[ "${#FLEET_MODELS[@]}" -eq 0 ]]; then
+  echo "[-] No candidate models resolved for role '$ROLE'. Configure persona_routing/routing in $CONFIG_FILE." >&2
+  exit 1
 fi
 
 # Add active local Ollama models to worker candidate fleet only if explicitly enabled
@@ -251,9 +215,16 @@ for MODEL in "${MODELS[@]}"; do
     INIT_GLOBAL_OFFSET=$(stat -c%s "$GLOBAL_OP_LOG" 2>/dev/null || echo 0)
   fi
 
+  RUNNER_CONFIG="$WORKTREE/.amase/config.json"
+  RUNNER_KIND="opencode"
   if [[ "$MODEL" == agy/* ]]; then
+    RUNNER_KIND="agy"
+  elif [[ -f "$ORCHESTRATOR_DIR/scripts/model_registry.py" ]]; then
+    RUNNER_KIND=$(python3 "$ORCHESTRATOR_DIR/scripts/model_registry.py" --config "$RUNNER_CONFIG" runner --model "$MODEL" 2>/dev/null || echo "opencode")
+  fi
+  if [[ "$RUNNER_KIND" == "agy" ]]; then
     AGY_MODEL="${MODEL#agy/}"
-    AGY_CMD="${AGY_BIN:-/home/joao/.local/bin/agy}"
+    AGY_CMD="${AGY_BIN:-$HOME/.local/bin/agy}"
     AGY_ARGS=(-p "$PROMPT" --model "$AGY_MODEL" --mode auto --dangerously-skip-permissions --disable-slash-commands --output-format stream-json --add-dir "$WORKTREE")
     if command -v stdbuf >/dev/null 2>&1; then
       AGY_RUN=(timeout --kill-after=5s 240s stdbuf -oL -eL "$AGY_CMD" "${AGY_ARGS[@]}")
@@ -265,10 +236,15 @@ for MODEL in "${MODELS[@]}"; do
     else
       "${AGY_RUN[@]}" 2>&1 | tee -a "$LOG_FILE" &
     fi
-  elif command -v stdbuf >/dev/null 2>&1; then
-    timeout --kill-after=5s 120s stdbuf -oL -eL "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" &
+  elif [[ "$RUNNER_KIND" == "opencode" ]]; then
+    if command -v stdbuf >/dev/null 2>&1; then
+      timeout --kill-after=5s 120s stdbuf -oL -eL "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" &
+    else
+      timeout --kill-after=5s 120s "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" &
+    fi
   else
-    timeout --kill-after=5s 120s "$OPENCODE_BIN" run --log-level WARN --print-logs --model "$MODEL" --auto "$PROMPT" 2>&1 | tee -a "$LOG_FILE" &
+    echo "[-] Unsupported runner '$RUNNER_KIND' for model $MODEL; failing over..." | tee -a "$LOG_FILE"
+    continue
   fi
   WORKER_PID=$!
 
@@ -276,28 +252,23 @@ for MODEL in "${MODELS[@]}"; do
   SUB_ELAPSED=0
   while kill -0 "$WORKER_PID" 2>/dev/null; do
     QUOTA_HIT=0
-    if [[ "$MODEL" == agy/* ]]; then
-      if grep -qE '"event":"error"|"status":"error".*(quota|rate_limit_exceeded|insufficient_quota)' "$LOG_FILE" 2>/dev/null; then
-        QUOTA_HIT=1
-      fi
-    else
-      if grep -qE '^(Error:|.*level=ERROR|.*AI_APICallError).*Free usage limit reached' "$LOG_FILE" 2>/dev/null; then
-        QUOTA_HIT=1
-      elif [[ -f "$GLOBAL_OP_LOG" ]]; then
-        CURR_OFFSET=$(stat -c%s "$GLOBAL_OP_LOG" 2>/dev/null || echo 0)
-        if [[ "$CURR_OFFSET" -gt "$INIT_GLOBAL_OFFSET" ]]; then
-          if tail -c +$((INIT_GLOBAL_OFFSET + 1)) "$GLOBAL_OP_LOG" 2>/dev/null | grep -q "Free usage limit reached"; then
-            QUOTA_HIT=1
-          fi
+    QUOTA_PATTERN='Free usage limit reached|rate_limit_exceeded|insufficient_quota|exceeded your current quota|quota exceeded|HTTP 429'
+    if grep -qE "$QUOTA_PATTERN" "$LOG_FILE" 2>/dev/null; then
+      QUOTA_HIT=1
+    elif [[ "$RUNNER_KIND" != agy && -f "$GLOBAL_OP_LOG" ]]; then
+      CURR_OFFSET=$(stat -c%s "$GLOBAL_OP_LOG" 2>/dev/null || echo 0)
+      if [[ "$CURR_OFFSET" -gt "$INIT_GLOBAL_OFFSET" ]]; then
+        if tail -c +$((INIT_GLOBAL_OFFSET + 1)) "$GLOBAL_OP_LOG" 2>/dev/null | grep -qE "$QUOTA_PATTERN"; then
+          QUOTA_HIT=1
         fi
       fi
     fi
 
     if [[ "$QUOTA_HIT" -eq 1 ]]; then
       echo ""
-      echo "[!] Free usage limit reached in provider log for $MODEL. Failing over..."
+      echo "[!] Provider usage limit reached in provider log for $MODEL. Failing over..."
       if [[ -f "$ORCHESTRATOR_DIR/scripts/quota_manager.py" ]]; then
-        python3 "$ORCHESTRATOR_DIR/scripts/quota_manager.py" --record "$MODEL" --reason "Free usage limit reached" 2>/dev/null || true
+        python3 "$ORCHESTRATOR_DIR/scripts/quota_manager.py" --record "$MODEL" --reason "rate_limit_exceeded" 2>/dev/null || true
       fi
       kill -9 "$WORKER_PID" 2>/dev/null || true
       break
@@ -395,13 +366,7 @@ for MODEL in "${MODELS[@]}"; do
     fi
   fi
 
-  if [[ "$MODEL" == agy/* ]]; then
-    if grep -qiE '"event":"error".*(rate_limit_exceeded|insufficient_quota|exceeded your current quota)' "$LOG_FILE" 2>/dev/null; then
-      if [[ -f "$ORCHESTRATOR_DIR/scripts/quota_manager.py" ]]; then
-        python3 "$ORCHESTRATOR_DIR/scripts/quota_manager.py" --record "$MODEL" --reason "rate_limit_exceeded" 2>/dev/null || true
-      fi
-    fi
-  elif grep -qiE '^(Error:|.*level=ERROR|.*AI_APICallError).*(Free usage limit reached|rate_limit_exceeded|insufficient_quota|exceeded your current quota)' "$LOG_FILE" 2>/dev/null; then
+  if grep -qiE 'rate_limit_exceeded|insufficient_quota|exceeded your current quota|quota exceeded|"event":"error"' "$LOG_FILE" 2>/dev/null; then
     if [[ -f "$ORCHESTRATOR_DIR/scripts/quota_manager.py" ]]; then
       python3 "$ORCHESTRATOR_DIR/scripts/quota_manager.py" --record "$MODEL" --reason "rate_limit_exceeded" 2>/dev/null || true
     fi
@@ -687,6 +652,7 @@ while [ $ELAPSED -lt $MAX_SECONDS ]; do
     echo "[-] Model stall detected (no output or progress for 150s). Forcing failover..."
     RUNNER_PID=$(pgrep -f "$WORKTREE/.amase-run.sh" | head -n 1 || true)
     if [[ -n "$RUNNER_PID" ]]; then
+      pkill -TERM -P "$RUNNER_PID" 2>/dev/null || true
       pkill -P "$RUNNER_PID" opencode 2>/dev/null || true
       pkill -P "$RUNNER_PID" agy 2>/dev/null || true
     fi

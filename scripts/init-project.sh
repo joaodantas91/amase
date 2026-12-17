@@ -36,71 +36,73 @@ fi
 
 mkdir -p "$TARGET_DIR/.amase"
 
-# 1. Config Auto-Heal / Generate (Schema Version 2)
+# 1. Config Auto-Heal / Generate (Schema Version 3)
 CONFIG_FILE="$TARGET_DIR/.amase/config.json"
-python3 -c "
-import json, os
+python3 - "$CONFIG_FILE" <<'PYCONFIG'
+import json, os, sys
 
-cfg_path = '$CONFIG_FILE'
+cfg_path = sys.argv[1]
 defaults = {
-    'schema_version': 2,
+    'schema_version': 3,
     'mode': 'autonomous',
     'concurrency': 'sequential',
-    'model_tier': 'free',
+    'routing': {
+        'prefer': 'free',
+        'allow_tiers': ['free'],
+        'allow_fallbacks': True,
+        'max_cost_per_task_usd': None,
+    },
+    'models': {},
     'ui': {
         'builder_visible_tab': True,
-        'target_url': ''
+        'target_url': '',
     },
     'discovery': {
         'enabled': True,
-        'max_slices': 2
+        'max_slices': 2,
     },
     'persona_routing': {
-        'builder': [
-            'nvidia/nvidia/nemotron-3.5-bolt-e4b',
-            'nvidia/nvidia/nemotron-3.5-lightning-30b-a3b',
-            'nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b',
-            'openrouter/openrouter/free'
-        ],
-        'pm': [
-            'groq/openai/gpt-oss-120b',
-            'nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b'
-        ],
-        'scout': [
-            'groq/openai/gpt-oss-120b',
-            'nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b'
-        ],
-        'sentinel': [
-            'nvidia/nvidia/nemotron-3.5-lightning-30b-a3b',
-            'groq/qwen/qwen3.8-27b'
-        ],
-        'designer': [
-            'groq/openai/gpt-oss-120b',
-            'nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b'
-        ]
-    }
+        'builder': [],
+        'pm': [],
+        'scout': [],
+        'sentinel': [],
+        'designer': [],
+        'reviewer': [],
+    },
 }
 
-data = {}
 if os.path.exists(cfg_path):
     try:
-        with open(cfg_path, 'r') as f:
+        with open(cfg_path, 'r', encoding='utf-8') as f:
             data = json.load(f)
-    except Exception:
-        data = {}
+    except Exception as exc:
+        sys.stderr.write(f"[-] Failed to parse {cfg_path}: {exc}\n")
+        sys.exit(1)
+    if not isinstance(data, dict):
+        sys.stderr.write(f"[-] Invalid config {cfg_path}: expected JSON object\n")
+        sys.exit(1)
+    version = data.get('schema_version')
+    if version != 3:
+        sys.stderr.write(
+            f"[-] Unsupported config schema v{version} in {cfg_path}; AMASE requires schema v3. "
+            f"Back up the old file (e.g. mv {cfg_path} {cfg_path}.v2.bak) and rerun 'amase init'.\n"
+        )
+        sys.exit(1)
+else:
+    data = {}
 
-data['schema_version'] = 2
-for k, v in defaults.items():
-    if k not in data:
-        data[k] = v
-    elif isinstance(v, dict) and isinstance(data[k], dict):
-        for sub_k, sub_v in v.items():
-            if sub_k not in data[k]:
-                data[k][sub_k] = sub_v
+def merge_defaults(target, source):
+    for key, value in source.items():
+        if key not in target:
+            target[key] = value
+        elif isinstance(value, dict) and isinstance(target.get(key), dict):
+            merge_defaults(target[key], value)
 
-with open(cfg_path, 'w') as f:
+merge_defaults(data, defaults)
+data['schema_version'] = 3
+with open(cfg_path, 'w', encoding='utf-8') as f:
     json.dump(data, f, indent=2)
-"
+PYCONFIG
 
 # 2. Scope file (never overwrite existing)
 if [[ ! -f "$TARGET_DIR/.amase/scope.md" ]]; then
@@ -116,7 +118,7 @@ Core Invariant: **MAXIMUM TOKEN DIET ($0 WORKER FLEET)**.
 - Test gate and validation in `.amase/test-gate.sh`.
 
 ## 2. Strictly Forbidden (Red Zone)
-- **NO Paid Model Usage for Workers:** Workers must ALWAYS use the $0 Free Fleet.
+- **NO Hardcoded Model/Provider Lock-in:** Respect the configured routing policy; select models in `.amase/config.json` rather than hardcoding provider assumptions in scripts.
 - **NO Hardcoded Secrets:** Never commit real API keys or tokens. Use environment variables.
 - **NO Context Bloat:** Keep prompts dense and terse. Never dump full git histories into prompts.
 - **NO Heavy Runtimes:** Prefer standard libraries. No unnecessary dependencies.
@@ -244,7 +246,7 @@ When an AI assistant or coordinator is opened in this repository:
    - **NEVER** create, edit, or delete source files, `tests/`, dependency manifests, or `.amase/scope.md` directly in the assistant/coordinator session.
    - **NEVER** run project build, install, lint, or test commands directly, or grep codebase internals during triage.
    - **External CLI Only:** AMASE is an external CLI binary (`amase` or `~/.local/bin/amase`). Always invoke it via `run_command` in the terminal and do not emulate workers.
-   - All implementation, refactoring, testing, and debugging are executed exclusively by child worker personas via the $0 Free Fleet in isolated git worktrees (`.worktrees/<TASK-ID>`).
+   - All implementation, refactoring, testing, and debugging are executed exclusively by child worker personas via the configured routed model fleet in isolated git worktrees (`.worktrees/<TASK-ID>`).
 
 2. **One-Command Autonomous Execution:**
    - **Inspect Status:** Run `amase status` for project type, `BACKLOG.md` state, worktrees, and fleet health (`amase doctor` if degraded).
@@ -265,7 +267,7 @@ elif ! grep -q "amase status" "$AGENTS_FILE" 2>/dev/null; then
 When an AI assistant or coordinator is opened in this repository:
 - Run `amase status` to inspect project and backlog state (`amase doctor` if degraded).
 - Run `amase task "<goal>"` to shape new objectives into `BACKLOG.md`, and `amase` (or `amase run`) to execute tasks autonomously.
-- NEVER modify code, run tests directly, or grep internals in the coordinator session; AMASE is an external CLI binary (`amase`). Child workers execute in isolated worktrees via the $0 Free Fleet.
+- NEVER modify code, run tests directly, or grep internals in the coordinator session; AMASE is an external CLI binary (`amase`). Child workers execute in isolated worktrees via the configured routed model fleet.
 - Invariants: **CAVEMAN** (terse updates), **PONYTAIL** (minimal diffs, YAGNI), **CHISLE** (strict context hygiene).
 
 AGENTS

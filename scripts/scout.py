@@ -19,7 +19,7 @@ import defer
 from fleet import query_fleet, get_last_usage
 from telemetry import record as record_telemetry
 
-MODEL = os.getenv("SCOUT_MODEL", "scout-fleet")
+MODEL = os.getenv("SCOUT_MODEL", "")
 
 PRIORITY_SCORES = {"P0": 40, "P1": 30, "P2": 20, "P3": 10}
 CONFIDENCE_SCORES = {"HIGH": 3, "MEDIUM": 2, "LOW": 1}
@@ -358,7 +358,7 @@ def discover_tasks(project_roadmap_path, backlog_path, designer_review="", scope
 
     t0 = time.time()
     try:
-        content = query_fleet(user_prompt, system_prompt=scout_prompt, model_hint=MODEL, title="AMASE: Scout")
+        content = query_fleet(user_prompt, system_prompt=scout_prompt, model_hint=MODEL, title="AMASE: Scout", role="scout")
         duration = int(time.time() - t0)
         usage = get_last_usage()
         try:
@@ -366,7 +366,7 @@ def discover_tasks(project_roadmap_path, backlog_path, designer_review="", scope
                 os.getcwd(),
                 task_id="PLANNING",
                 role="scout",
-                model=usage.get("model") or MODEL,
+                model=usage.get("model") or MODEL or "auto",
                 duration_seconds=duration,
                 tokens_in=usage.get("tokens_in", 0),
                 tokens_out=usage.get("tokens_out", 0),

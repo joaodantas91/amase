@@ -22,18 +22,29 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 try:
-    from scripts.fleet import get_sharded_model
+    from scripts.model_registry import load_config, resolve_candidates
 except ImportError:
     try:
-        from fleet import get_sharded_model
+        from model_registry import load_config, resolve_candidates
     except ImportError:
-        def get_sharded_model(worker_index: int, total_workers: int = 2) -> str:
-            shards = [
-                "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
-                "opencode/beam-free",
-                "openrouter/openrouter/free"
-            ]
-            return shards[worker_index % len(shards)]
+        load_config = None
+        resolve_candidates = None
+
+
+def get_sharded_model(worker_index: int, total_workers: int = 2, repo_dir: str = ".") -> str:
+    """Return a candidate model for a parallel worker from the configured routing policy."""
+    if resolve_candidates is None or load_config is None:
+        return ""
+    cfg_path = os.path.join(repo_dir, ".amase", "config.json")
+    try:
+        config = load_config(cfg_path, require_v3=True) if os.path.exists(cfg_path) else {}
+        candidates = resolve_candidates("builder", config, use_cache=True)
+    except Exception as exc:
+        sys.stderr.write(f"[-] Model routing resolution failed: {exc}\n")
+        return ""
+    if not candidates:
+        return ""
+    return candidates[worker_index % len(candidates)]
 
 
 
@@ -132,7 +143,7 @@ def execute_parallel_batch(repo_dir: str, batch: list):
     for idx, task in enumerate(batch):
         tid = task["task_id"]
         title = task["title"]
-        shard_model = get_sharded_model(idx, len(batch))
+        shard_model = get_sharded_model(idx, len(batch), repo_dir)
 
         print(f"  [+] Provisioning worktree for {tid}...")
         prep_res = subprocess.run([run_task_bin, "--repo", repo_dir, "--task", tid], capture_output=True, text=True)
@@ -198,7 +209,7 @@ def main():
         print(f"Batch {i} ({concurrency}, {len(batch)} task{'s' if len(batch) > 1 else ''}):")
         for idx, t in enumerate(batch):
             files_str = ", ".join(t['files']) if t['files'] else "(unspecified / broad scope)"
-            shard_model = get_sharded_model(idx, len(batch))
+            shard_model = get_sharded_model(idx, len(batch), repo_dir)
             print(f"  [+] {t['task_id']}: {t['title']}")
             print(f"      Target Files:   {files_str}")
             print(f"      Provider Shard: {shard_model}")

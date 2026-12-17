@@ -276,21 +276,22 @@ class TestDoctorEnvironmentChecks(unittest.TestCase):
         self.assertEqual(status, "WARN")
         self.assertIn("Project not initialized for AMASE", detail)
 
-    def test_check_governance_incomplete_schema(self):
-        amase_dir = os.path.join(self.temp_dir.name, ".amase")
-        os.makedirs(amase_dir, exist_ok=True)
-        with open(os.path.join(amase_dir, "config.json"), "w") as f:
-            json.dump({"schema_version": 1}, f)
-
-        status, detail = doctor.check_governance(self.temp_dir.name)
-        self.assertEqual(status, "WARN")
-        self.assertIn("Outdated/incomplete governance", detail)
-
-    def test_check_governance_valid_v2(self):
+    def test_check_governance_rejects_legacy_schema(self):
         amase_dir = os.path.join(self.temp_dir.name, ".amase")
         os.makedirs(amase_dir, exist_ok=True)
         with open(os.path.join(amase_dir, "config.json"), "w") as f:
             json.dump({"schema_version": 2}, f)
+
+        status, detail = doctor.check_governance(self.temp_dir.name)
+        self.assertEqual(status, "WARN")
+        self.assertIn("Unsupported config schema v2", detail)
+        self.assertIn("no automatic v2 migration", detail)
+
+    def test_check_governance_valid_v3(self):
+        amase_dir = os.path.join(self.temp_dir.name, ".amase")
+        os.makedirs(amase_dir, exist_ok=True)
+        with open(os.path.join(amase_dir, "config.json"), "w") as f:
+            json.dump({"schema_version": 3, "routing": {"prefer": "paid"}}, f)
         with open(os.path.join(amase_dir, "scope.md"), "w") as f:
             f.write("# Scope\n")
         with open(os.path.join(amase_dir, "test-gate.sh"), "w") as f:
@@ -298,7 +299,7 @@ class TestDoctorEnvironmentChecks(unittest.TestCase):
 
         status, detail = doctor.check_governance(self.temp_dir.name)
         self.assertEqual(status, "PASS")
-        self.assertIn("schema v2", detail)
+        self.assertIn("schema v3", detail)
 
     def test_check_governance_heal_invokes_script(self):
         amase_dir = os.path.join(self.temp_dir.name, ".amase")
@@ -306,14 +307,14 @@ class TestDoctorEnvironmentChecks(unittest.TestCase):
         with patch("subprocess.run") as mock_run:
             status, detail = doctor.check_governance(self.temp_dir.name, heal=True)
             self.assertEqual(status, "PASS")
-            self.assertIn("auto-healed to schema v2", detail)
+            self.assertIn("auto-healed to schema v3", detail)
             mock_run.assert_called_once()
 
     # 12. Full health check list aggregation
     def test_get_health_checks_returns_all_components(self):
         self.assertFalse(hasattr(doctor, "check_litellm"))
         checks = doctor.get_health_checks(REPO_ROOT)
-        self.assertEqual(len(checks), 10)
+        self.assertEqual(len(checks), 11)
         check_names = [name for name, _ in checks]
         expected_names = [
             "Git Version & Worktrees",
@@ -326,6 +327,7 @@ class TestDoctorEnvironmentChecks(unittest.TestCase):
             "Local Ollama Engine",
             "Sleep Inhibition (systemd)",
             "Project Governance",
+            "Model Routing",
         ]
         self.assertEqual(check_names, expected_names)
 

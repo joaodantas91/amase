@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -171,10 +173,9 @@ class TestFleetAgyUsage(unittest.TestCase):
         self.assertIn("os.environ/MISTRAL_API_KEY", raw)
         self.assertIn("https://opencode.ai/zen/v1", raw)
         self.assertIn("os.environ/OPENCODE_ZEN_API_KEY", raw)
-
-        self.assertIn("kilo/auto-free", fleet.PROVIDER_SHARDS)
-        self.assertIn("mistral/mistral-small-latest", fleet.PROVIDER_SHARDS)
-        self.assertIn("opencode-zen/nemotron-3.5-lightning-free", fleet.PROVIDER_SHARDS)
+        self.assertEqual(fleet.FREE_MODELS, [])
+        self.assertFalse(hasattr(fleet, "PROVIDER_SHARDS"))
+        self.assertFalse(hasattr(fleet, "DEFAULT_PRO_MODEL"))
 
 
 class _FakeHTTPResponse:
@@ -335,6 +336,58 @@ class TestFleetDirectYamlDispatch(unittest.TestCase):
                      patch.object(fleet, "FLEET_CONFIG_PATH", repo_cfg):
                     cfg = fleet.load_fleet_config()
                     self.assertEqual(cfg["model_list"][0]["model_name"], "env-model")
+
+
+class TestFleetRegistryRouting(unittest.TestCase):
+    def setUp(self):
+        fleet.LAST_USAGE.update({"tokens_in": 0, "tokens_out": 0, "model": ""})
+
+    def test_query_fleet_uses_v3_role_routing_and_opencode_adapter(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            amase_dir = os.path.join(tmpdir, ".amase")
+            os.makedirs(amase_dir, exist_ok=True)
+            with open(os.path.join(amase_dir, "config.json"), "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "schema_version": 3,
+                        "routing": {"prefer": "paid", "allow_fallbacks": False},
+                        "persona_routing": {"pm": ["opencode-go/deepseek-v4.1-flash"]},
+                        "models": {"opencode-go/deepseek-v4.1-flash": {"tier": "paid"}},
+                    },
+                    f,
+                )
+            old_cwd = os.getcwd()
+            os.chdir(tmpdir)
+            try:
+                mock_proc = MagicMock(returncode=0, stdout="planned ok", stderr="")
+                with patch.object(fleet, "OPENCODE_BIN", "/bin/true"), \
+                     patch("os.path.exists", return_value=True), \
+                     patch("os.access", return_value=True), \
+                     patch("fleet.subprocess.run", return_value=mock_proc) as mock_run:
+                    out = fleet.query_fleet("Plan tasks", role="pm")
+                self.assertEqual(out, "planned ok")
+                cmd = mock_run.call_args[0][0]
+                self.assertIn("opencode-go/deepseek-v4.1-flash", cmd)
+                self.assertEqual(fleet.get_last_usage()["model"], "opencode-go/deepseek-v4.1-flash")
+            finally:
+                os.chdir(old_cwd)
+
+    def test_query_fleet_rejects_v2_config(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            amase_dir = os.path.join(tmpdir, ".amase")
+            os.makedirs(amase_dir, exist_ok=True)
+            with open(os.path.join(amase_dir, "config.json"), "w", encoding="utf-8") as f:
+                json.dump({"schema_version": 2, "model_tier": "pro"}, f)
+            old_cwd = os.getcwd()
+            os.chdir(tmpdir)
+            try:
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    out = fleet.query_fleet("ping", role="pm")
+                self.assertEqual(out, "")
+                self.assertIn("schema v2", err.getvalue())
+            finally:
+                os.chdir(old_cwd)
 
 
 class TestFleetBinaryResolution(unittest.TestCase):

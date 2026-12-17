@@ -22,7 +22,7 @@ from fleet import get_last_usage, query_fleet
 import scout
 from telemetry import record as record_telemetry
 
-MODEL = os.getenv("REVIEWER_MODEL", "reviewer-fleet")
+MODEL = os.getenv("REVIEWER_MODEL", "")
 DEFAULT_PERSONA_PATH = os.path.join(ORCHESTRATOR_ROOT, "personas", "reviewer.md")
 
 MAX_DIFF_CHARS = 4000
@@ -250,6 +250,7 @@ def run_review(
             system_prompt=persona_prompt,
             model_hint=selected_model,
             title="AMASE: Reviewer",
+            role="reviewer",
         )
         duration = int(time.time() - t0)
         usage = get_last_usage()
@@ -260,7 +261,7 @@ def run_review(
                 resolved_dir,
                 task_id="REVIEW",
                 role="reviewer",
-                model=usage.get("model") or selected_model,
+                model=usage.get("model") or selected_model or "auto",
                 duration_seconds=duration,
                 tokens_in=usage.get("tokens_in", 0),
                 tokens_out=usage.get("tokens_out", 0),

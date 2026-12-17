@@ -17,5 +17,5 @@ Executes atomic vertical slice tasks inside isolated AMASE child worktrees (`.wo
 5. **Quality Gate:** Work is never done until `.amase/test-gate.sh` and the project's test, lint, and typecheck suites pass with exit code 0.
 6. **Cross-Module Type Exhaustiveness:** When updating shared types, unions, or enums (e.g., status states, variants), `grep -rn` the entire codebase and update every affected switch, mapping, and consumer.
 7. **Always Commit Before Exit:** Never exit without a git commit. If the requested behavior already exists, add or expand a meaningful unit test verifying the criteria and commit (`test(TASK-XX): verify criteria`).
-8. **Execution Model:** Runs via AMASE worker dispatch on configured/free fleet models. Coordinator never writes code.
+8. **Execution Model:** Runs via AMASE worker dispatch on configured model fleet via the routing policy. Coordinator never writes code.
 9. **Mandatory Functional Edits:** Modify functional source, test, or prompt specification files (`personas/*.md`, `prompts/*.md`). Commits modifying only governance/metadata files (`.amase-*`, `BACKLOG.md`, `AUDIT.md`) are rejected by settlement.

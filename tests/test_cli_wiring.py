@@ -144,13 +144,14 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             cfg_path = os.path.join(tmpdir, ".amase", "config.json")
             with open(cfg_path, "r") as f:
                 cfg = json.load(f)
+            self.assertEqual(cfg.get("schema_version"), 3)
+            self.assertIn("routing", cfg)
+            self.assertIn("models", cfg)
             self.assertIn("pm", cfg.get("persona_routing", {}))
-            self.assertIn(
-                "nvidia/nvidia/nemotron-3.5-bolt-e4b",
-                cfg.get("persona_routing", {}).get("builder", []),
-            )
+            self.assertEqual(cfg.get("persona_routing", {}).get("builder", []), [])
+            self.assertEqual(cfg.get("routing", {}).get("prefer"), "free")
 
-            # Simulate legacy config missing persona_routing.pm and verify --heal adds it
+            # Simulate v3 config missing persona_routing.pm and verify --heal adds it without overwriting user models
             del cfg["persona_routing"]["pm"]
             cfg["persona_routing"]["builder"] = ["custom/model"]
             with open(cfg_path, "w") as f:
@@ -167,6 +168,25 @@ class TestCliAndRoutingWiring(unittest.TestCase):
                 healed = json.load(f)
             self.assertIn("pm", healed.get("persona_routing", {}))
             self.assertEqual(healed["persona_routing"]["builder"], ["custom/model"])
+
+    def test_init_project_rejects_v2_config_with_backup_guidance(self):
+        init_script = os.path.join(REPO_ROOT, "scripts", "init-project.sh")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            amase_dir = os.path.join(tmpdir, ".amase")
+            os.makedirs(amase_dir, exist_ok=True)
+            cfg_path = os.path.join(amase_dir, "config.json")
+            with open(cfg_path, "w") as f:
+                json.dump({"schema_version": 2, "model_tier": "free"}, f)
+            res = subprocess.run(
+                ["bash", init_script, tmpdir],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("Unsupported config schema v2", res.stderr)
+            with open(cfg_path, "r") as f:
+                self.assertEqual(json.load(f).get("schema_version"), 2)
 
     def test_generate_agent_supports_all_decoupled_personas(self):
         gen_script = os.path.join(REPO_ROOT, "scripts", "generate-agent.sh")
@@ -464,8 +484,12 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             "--set-mode",
             "--concurrency",
             "--set-concurrency",
-            "--model-tier",
-            "--set-tier",
+            "--routing",
+            "--set-prefer",
+            "--set-allow-tiers",
+            "--set-max-cost",
+            "--set-role-models",
+            "--validate",
             "--discovery",
         ):
             self.assertIn(config_flag, readme, f"{config_flag} missing from README.md")
@@ -594,7 +618,7 @@ class TestCliAndRoutingWiring(unittest.TestCase):
         with open(os.path.join(amase_dir, "config.json"), "w") as f:
             json.dump(
                 {
-                    "schema_version": 2,
+                    "schema_version": 3,
                     "mode": "manual",
                     "discovery": {"enabled": False},
                     "concurrency": "sequential",
@@ -782,13 +806,14 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             line_count = sum(1 for _ in f)
         self.assertLessEqual(line_count, 220, f"README.md has {line_count} lines, expected <= 220")
 
-    def test_readme_pm_wording_and_free_fleet_providers(self):
+    def test_readme_documents_provider_agnostic_model_registry(self):
         readme_path = os.path.join(REPO_ROOT, "README.md")
         with open(readme_path, "r", encoding="utf-8") as f:
             readme = f.read()
         self.assertNotIn("1–3 atomic", readme)
-        for provider in ("Kilo", "Mistral", "OpenCode Zen"):
-            self.assertIn(provider, readme)
+        self.assertNotIn("`agy` Pro models", readme)
+        for token in ("model_registry.py", "OpenCode", "agy", "Ollama", "routing", "schema_version"):
+            self.assertIn(token, readme)
 
     def _init_temp_worktree(self, base_dir: str, task_id: str) -> str:
         worktree = os.path.join(base_dir, ".worktrees", task_id)
@@ -1064,7 +1089,7 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             subprocess.run(cmd, cwd=project_dir, check=True, capture_output=True)
 
         with open(os.path.join(amase_dir, "config.json"), "w", encoding="utf-8") as f:
-            json.dump({"schema_version": 2, "mode": "manual", "discovery": {"enabled": False}}, f)
+            json.dump({"schema_version": 3, "mode": "manual", "discovery": {"enabled": False}}, f)
         with open(os.path.join(amase_dir, "scope.md"), "w", encoding="utf-8") as f:
             f.write("Allowed: scripts/\n")
         with open(os.path.join(amase_dir, "test-gate.sh"), "w", encoding="utf-8") as f:
@@ -1352,7 +1377,15 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             agy_worktree = self._init_temp_worktree(tmpdir, "TASK-165-AGY")
             os.makedirs(os.path.join(agy_worktree, ".amase"), exist_ok=True)
             with open(os.path.join(agy_worktree, ".amase", "config.json"), "w", encoding="utf-8") as f:
-                json.dump({"model_tier": "pro"}, f)
+                json.dump(
+                    {
+                        "schema_version": 3,
+                        "routing": {"prefer": "paid", "allow_tiers": ["paid"], "allow_fallbacks": False},
+                        "persona_routing": {"builder": ["agy/gemini-4-hydrogen-low"]},
+                        "models": {"agy/gemini-4-hydrogen-low": {"runner": "agy", "tier": "paid"}},
+                    },
+                    f,
+                )
 
             agy_log = os.path.join(tmpdir, "agy-models.log")
             mock_agy = os.path.join(bin_dir, "agy")
@@ -1366,7 +1399,7 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             os.chmod(mock_agy, 0o755)
 
             res_agy = subprocess.run(
-                ["bash", dispatch_script, agy_worktree, "Test agy runner", "opencode/fixture-coding-free"],
+                ["bash", dispatch_script, agy_worktree, "Test agy runner"],
                 capture_output=True,
                 text=True,
                 env=env,

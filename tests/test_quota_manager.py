@@ -21,11 +21,10 @@ class TestQuotaManager(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_normalize_provider(self):
-        self.assertEqual(quota_manager.normalize_provider("opencode/nemotron-3.5-lightning-free"), "opencode_free")
-        self.assertEqual(quota_manager.normalize_provider("opencode/beam-free"), "opencode_free")
-        self.assertEqual(quota_manager.normalize_provider("opencode/claude-3-5-sonnet"), "opencode")
+        self.assertEqual(quota_manager.normalize_provider("opencode-go/deepseek-v4.1-flash"), "opencode-go")
+        self.assertEqual(quota_manager.normalize_provider("opencode/nemotron-3.5-lightning-free"), "opencode")
         self.assertEqual(quota_manager.normalize_provider("nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"), "nvidia")
-        self.assertEqual(quota_manager.normalize_provider("openrouter/openrouter/free"), "openrouter_free")
+        self.assertEqual(quota_manager.normalize_provider("openrouter/openrouter/free"), "openrouter")
         self.assertEqual(quota_manager.normalize_provider("groq/llama-3.3-70b-versatile"), "groq")
         self.assertEqual(quota_manager.normalize_provider("ollama/qwen2.5-coder:14b"), "ollama")
 
@@ -35,27 +34,39 @@ class TestQuotaManager(unittest.TestCase):
         self.assertTrue(avail)
         self.assertEqual(msg, "")
 
-        # Record exhaustion with 1-second TTL
+        # Record model-level exhaustion with 1-second TTL
         quota_manager.record_exhaustion("opencode/beam-free", reason="Rate limit reached", ttl=1, cache_file=self.cache_file)
 
         # Immediately check -> should be exhausted
         avail, msg = quota_manager.check_quota("opencode/beam-free", cache_file=self.cache_file)
         self.assertFalse(avail)
-        self.assertIn("opencode_free", msg)
+        self.assertIn("opencode/beam-free", msg)
         self.assertIn("Rate limit reached", msg)
 
-        # Another free model in same pool should also be blocked
-        avail_other, msg_other = quota_manager.check_quota("opencode/flint-40b-free", cache_file=self.cache_file)
-        self.assertFalse(avail_other)
-
-        # A non-free opencode model should NOT be blocked by free pool exhaustion
-        avail_paid, _ = quota_manager.check_quota("opencode/claude-3-5-sonnet", cache_file=self.cache_file)
-        self.assertTrue(avail_paid)
+        # Another model in the same provider stays available at model-level cooldown
+        avail_other, _ = quota_manager.check_quota("opencode/flint-40b-free", cache_file=self.cache_file)
+        self.assertTrue(avail_other)
 
         # Wait past TTL
         time.sleep(1.1)
         avail_after, _ = quota_manager.check_quota("opencode/beam-free", cache_file=self.cache_file)
         self.assertTrue(avail_after)
+
+    def test_provider_wide_cooldown_blocks_pool(self):
+        quota_manager.record_exhaustion(
+            "opencode-go/deepseek-v4.1-flash",
+            reason="account quota exhausted",
+            ttl=60,
+            cache_file=self.cache_file,
+            provider_wide=True,
+        )
+        avail, msg = quota_manager.check_quota("opencode-go/deepseek-v4.1-flash", cache_file=self.cache_file)
+        self.assertFalse(avail)
+        self.assertIn("Provider 'opencode-go'", msg)
+        avail_sibling, _ = quota_manager.check_quota("opencode-go/deepseek-v4.1-flash-fast", cache_file=self.cache_file)
+        self.assertFalse(avail_sibling)
+        avail_other_provider, _ = quota_manager.check_quota("opencode/nemotron-3.5-lightning-free", cache_file=self.cache_file)
+        self.assertTrue(avail_other_provider)
 
     def test_clear_cache(self):
         quota_manager.record_exhaustion("nvidia/model-a", ttl=60, cache_file=self.cache_file)

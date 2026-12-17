@@ -36,28 +36,17 @@ def is_invalid_model_error(reason: str) -> bool:
     return bool(_INVALID_MODEL_RE.search(reason or ""))
 
 
+def model_key(model_name: str) -> str:
+    """Return the cooldown cache key for a specific model."""
+    return f"cooldown:{model_name.strip()}"
+
+
 def normalize_provider(model_name: str) -> str:
-    """Extract canonical provider key from model string."""
+    """Extract canonical provider key (first path segment) from model string."""
     model = model_name.strip()
-    if model.startswith("opencode/"):
-        sub = model.split("/", 1)[1]
-        if sub.endswith("-free") or "free" in sub:
-            return "opencode_free"
-        return "opencode"
-    if model.startswith("nvidia/"):
-        return "nvidia"
-    if model.startswith("openrouter/"):
-        sub = model.split("/", 1)[1]
-        if "free" in sub:
-            return "openrouter_free"
-        return "openrouter"
-    if model.startswith("groq/"):
-        return "groq"
-    if model.startswith("ollama/"):
-        return "ollama"
     if "/" in model:
-        return model.split("/", 1)[0]
-    return model
+        return model.split("/", 1)[0].lower()
+    return model.lower()
 
 
 def load_cache(cache_file: str = DEFAULT_CACHE_FILE) -> dict:
@@ -110,10 +99,16 @@ def check_quota(model_name: str, cache_file: str = DEFAULT_CACHE_FILE) -> tuple[
         reason = model_entry.get("reason", "invalid_model")
         return False, f"Model '{model}' is negative-cached ({reason}). {model_rem}m remaining."
 
+    mcooldown = cache.get(model_key(model))
+    mcooldown_rem = _remaining_minutes(mcooldown, now)
+    if mcooldown_rem is not None:
+        reason = mcooldown.get("reason", "rate_limit_exceeded")
+        return False, f"Model '{model}' quota cooling down ({reason}). {mcooldown_rem}m remaining."
+
     provider = normalize_provider(model)
     prov_entry = cache.get(provider)
     prov_rem = _remaining_minutes(prov_entry, now)
-    if prov_rem is not None:
+    if prov_rem is not None and prov_entry.get("type") == "provider":
         reason = prov_entry.get("reason", "quota exhausted")
         return False, f"Provider '{provider}' quota cooling down ({reason}). {prov_rem}m remaining."
 
@@ -150,6 +145,7 @@ def record_exhaustion(
     reason: str = "quota_exhausted",
     ttl: int | None = None,
     cache_file: str = DEFAULT_CACHE_FILE,
+    provider_wide: bool = False,
 ) -> None:
     if is_invalid_model_error(reason):
         effective_ttl = DEFAULT_INVALID_MODEL_TTL_SECONDS if ttl is None else ttl
@@ -161,7 +157,9 @@ def record_exhaustion(
     cache = load_cache(cache_file)
     now = time.time()
     expires_at = now + effective_ttl
-    cache[provider] = {
+    key = provider if provider_wide else model_key(model_name)
+    cache[key] = {
+        "type": "provider" if provider_wide else "model",
         "provider": provider,
         "model": model_name,
         "exhausted_at": now,
@@ -170,7 +168,8 @@ def record_exhaustion(
         "reason": reason,
     }
     save_cache(cache, cache_file)
-    print(f"[i] Registered quota exhaustion for provider '{provider}' (cooldown: {effective_ttl // 60}m).")
+    scope = f"provider '{provider}'" if provider_wide else f"model '{model_name}'"
+    print(f"[i] Registered quota exhaustion for {scope} (cooldown: {effective_ttl // 60}m).")
 
 
 def clear_cache(provider: str | None = None, cache_file: str = DEFAULT_CACHE_FILE) -> None:
@@ -179,14 +178,25 @@ def clear_cache(provider: str | None = None, cache_file: str = DEFAULT_CACHE_FIL
         return
     if provider:
         cache = load_cache(cache_file)
-        mkey = invalid_model_key(provider)
-        target_key = provider if provider in cache else (mkey if mkey in cache else None)
-        if target_key is not None:
-            del cache[target_key]
+        target_keys = {
+            provider,
+            model_key(provider),
+            invalid_model_key(provider),
+        }
+        removed = []
+        for key in list(cache.keys()):
+            entry = cache.get(key) or {}
+            if key in target_keys:
+                removed.append(key)
+            elif "/" not in provider and entry.get("provider") == normalize_provider(provider):
+                removed.append(key)
+        for key in removed:
+            del cache[key]
+        if removed:
             save_cache(cache, cache_file)
             print(f"[i] Cleared quota cooldown for '{provider}'.")
         else:
-            print(f"[i] Provider '{provider}' not found in cache.")
+            print(f"[i] Model/provider '{provider}' not found in cache.")
     else:
         save_cache({}, cache_file)
         print("[i] Cleared all quota cooldowns.")
@@ -214,6 +224,7 @@ def main():
     parser.add_argument("--record", metavar="MODEL", help="Record quota exhaustion for model provider")
     parser.add_argument("--record-invalid", metavar="MODEL", help="Negative-cache an invalid or missing model")
     parser.add_argument("--reason", default=None, help="Reason for exhaustion or invalid model")
+    parser.add_argument("--provider-wide", action="store_true", help="Record exhaustion for the entire provider credential")
     parser.add_argument("--ttl", type=int, default=None, help="TTL in seconds (default 900s for quota, 86400s for invalid model)")
     parser.add_argument("--clear", nargs="?", const="", help="Clear cooldown for provider/model or all")
     parser.add_argument("--status", action="store_true", help="Print active quota cooldowns")
@@ -235,7 +246,7 @@ def main():
         sys.exit(0)
     elif args.record:
         reason = args.reason if args.reason is not None else "rate_limit_exceeded"
-        record_exhaustion(args.record, reason, args.ttl, args.file)
+        record_exhaustion(args.record, reason, args.ttl, args.file, provider_wide=args.provider_wide)
         sys.exit(0)
     elif args.clear is not None:
         prov = args.clear if args.clear != "" else None

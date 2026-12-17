@@ -24,7 +24,7 @@ fi
 show_help() {
   echo "AMASE - Autonomous Multi-Agent Swarm Orchestrator (v$AMASE_VERSION)"
   cat <<'EOF'
-Continuous unattended execution of software backlogs using $0 free fleet.
+Continuous unattended execution of software backlogs using a provider-agnostic routed model fleet.
 
 USAGE:
   amase [OPTIONS] [DIRECTORY]
@@ -47,8 +47,9 @@ CORE COMMANDS:
   amase reorder [dir] [--dry-run] Reorder active BACKLOG.md tasks by priority and dependencies
   amase defer <cmd> [options]     Manage DEFER-XX items in .amase/discovery.md (add|list|promote|check)
   amase release [mode] [options]  Bump version, promote CHANGELOG.md, commit, and tag (auto|patch|minor|major)
+  amase models [dir] [options]    List discovered/configured models (--json, --refresh)
   amase config [options]          View or modify .amase/config.json settings
-  amase stats [dir]               Show telemetry, token usage, cost ($0), and model stats
+  amase stats [dir]               Show telemetry, token usage, cost, and model stats
   amase incidents [options]       List recorded engine incidents and failure retrospectives
   amase ui-check <url>            Headless layout collision, asset, and UI validator (CHISLE)
   amase test-wiring [dir]         Dry-run validation of the worker dispatch and gating cycle
@@ -57,7 +58,7 @@ OPTIONS:
   -h, --help                      Display this help menu
   -v, --version                   Display AMASE version
   --headless, --no-gui            Run workers in background without opening terminal tabs
-  --pro                           Force Pro AI model tier (`agy` Pro models)
+  --pro                           Prefer paid models for this run (routing.prefer override)
   --once, -1, step                Execute a single task and exit cleanly
   --no-inhibit                    Bypass systemd-inhibit sleep inhibition lock
   --no-release                    Skip automatic SemVer release at the end of the backlog loop
@@ -87,7 +88,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --pro)
-      export AMASE_MODEL_TIER=pro
+      export AMASE_ROUTING_PREFER=paid
       shift
       ;;
     --once|-1|--single|step)
@@ -130,18 +131,22 @@ sync_dirty_governance() {
 auto_heal_governance() {
   local dir="${1:-$(pwd)}"
   if [[ -d "$dir/.amase" ]]; then
+    local cfg="$dir/.amase/config.json"
     local needs_heal=0
-    if [[ ! -f "$dir/.amase/config.json" ]] || [[ ! -f "$dir/.amase/scope.md" ]] || [[ ! -f "$dir/.amase/test-gate.sh" ]]; then
+    if [[ ! -f "$cfg" ]]; then
+      needs_heal=1
+    elif [[ ! -f "$dir/.amase/scope.md" ]] || [[ ! -f "$dir/.amase/test-gate.sh" ]]; then
       needs_heal=1
     else
       local ver
-      ver=$(jq -r '.schema_version // 0' "$dir/.amase/config.json" 2>/dev/null || echo "0")
-      if [[ "$ver" -lt 2 ]]; then
-        needs_heal=1
+      ver=$(jq -r '.schema_version // 0' "$cfg" 2>/dev/null || echo "0")
+      if [[ "$ver" != "3" ]]; then
+        echo "[-] Unsupported config schema v$ver in $cfg; AMASE requires schema v3. Back up the old file and run 'amase init' (no automatic migration)."
+        return 0
       fi
     fi
     if [[ "$needs_heal" -eq 1 ]]; then
-      echo "[+] Auto-healing .amase governance to schema v2 in $dir..."
+      echo "[+] Auto-healing .amase governance to schema v3 in $dir..."
       "$SCRIPT_DIR/scripts/init-project.sh" "$dir" --heal >/dev/null 2>&1 || true
     fi
   fi
@@ -294,6 +299,16 @@ if [[ "${1:-}" == "release" ]]; then
   esac
 fi
 
+if [[ "${1:-}" == "models" ]]; then
+  shift
+  MODELS_REPO="$TARGET_DIR"
+  if [[ -n "${1:-}" && "${1:-}" != --* ]]; then
+    MODELS_REPO="$1"
+    shift
+  fi
+  exec python3 "$SCRIPT_DIR/scripts/model_registry.py" --repo "$MODELS_REPO" list "$@"
+fi
+
 if [[ "${1:-}" == "config" ]]; then
   shift
   auto_heal_governance "$TARGET_DIR"
@@ -309,11 +324,11 @@ if [[ "${1:-}" == "config" ]]; then
     fi
     exit 0
   fi
-  if [[ "${1:-}" == "--model-tier" ]]; then
+  if [[ "${1:-}" == "--routing" ]]; then
     if [ -f "$CONFIG_FILE" ]; then
-      jq -r '.model_tier // "free"' "$CONFIG_FILE" 2>/dev/null || echo "free"
+      jq -r '.routing // {}' "$CONFIG_FILE" 2>/dev/null || echo "{}"
     else
-      echo "free"
+      echo "{}"
     fi
     exit 0
   fi
@@ -384,23 +399,99 @@ with open('$CONFIG_FILE', 'w') as f:
     echo "[+] Mode set to: $NEW_MODE"
     exit 0
   fi
-  if [[ "${1:-}" == "--set-tier" ]]; then
+  if [[ "${1:-}" == "--set-prefer" ]]; then
     shift
-    NEW_TIER="${1:-}"
-    if [[ "$NEW_TIER" != "free" && "$NEW_TIER" != "pro" ]]; then
-      echo "Error: tier must be 'free' or 'pro'" >&2
+    NEW_PREFER="${1:-}"
+    if [[ "$NEW_PREFER" != "free" && "$NEW_PREFER" != "local" && "$NEW_PREFER" != "paid" && "$NEW_PREFER" != "balanced" ]]; then
+      echo "Error: prefer must be 'free', 'local', 'paid', or 'balanced'" >&2
       exit 1
     fi
     python3 -c "
 import json
+tiers = {
+    'free': ['free', 'local'],
+    'local': ['local', 'free'],
+    'paid': ['paid', 'unknown'],
+    'balanced': ['free', 'local', 'paid', 'unknown'],
+}
 with open('$CONFIG_FILE', 'r') as f:
     data = json.load(f)
-data['model_tier'] = '$NEW_TIER'
+routing = data.setdefault('routing', {})
+routing['prefer'] = '$NEW_PREFER'
+routing['allow_tiers'] = tiers['$NEW_PREFER']
 with open('$CONFIG_FILE', 'w') as f:
     json.dump(data, f, indent=2)
 "
-    echo "[+] Model tier set to: $NEW_TIER"
+    echo "[+] Routing preference set to: $NEW_PREFER"
     exit 0
+  fi
+  if [[ "${1:-}" == "--set-allow-tiers" ]]; then
+    shift
+    NEW_TIERS="${1:-}"
+    python3 -c "
+import json, sys
+tiers = [t.strip().lower() for t in '$NEW_TIERS'.split(',') if t.strip()]
+valid = {'free', 'local', 'paid', 'unknown'}
+if not tiers or any(t not in valid for t in tiers):
+    sys.stderr.write('Error: allow-tiers must be comma-separated subset of free,local,paid,unknown\n')
+    sys.exit(1)
+with open('$CONFIG_FILE', 'r') as f:
+    data = json.load(f)
+routing = data.setdefault('routing', {})
+routing['allow_tiers'] = tiers
+with open('$CONFIG_FILE', 'w') as f:
+    json.dump(data, f, indent=2)
+print('[+] Allowed routing tiers set to: ' + ', '.join(tiers))
+"
+    exit 0
+  fi
+  if [[ "${1:-}" == "--set-max-cost" ]]; then
+    shift
+    NEW_COST="${1:-}"
+    python3 -c "
+import json, sys
+raw = '$NEW_COST'
+if raw == 'null' or raw == '':
+    val = None
+else:
+    try:
+        val = float(raw)
+    except ValueError:
+        sys.stderr.write('Error: max-cost must be a number or null\n')
+        sys.exit(1)
+with open('$CONFIG_FILE', 'r') as f:
+    data = json.load(f)
+routing = data.setdefault('routing', {})
+routing['max_cost_per_task_usd'] = val
+with open('$CONFIG_FILE', 'w') as f:
+    json.dump(data, f, indent=2)
+print(f'[+] max_cost_per_task_usd set to: {val}')
+"
+    exit 0
+  fi
+  if [[ "${1:-}" == "--set-role-models" ]]; then
+    shift
+    ROLE_NAME="${1:-}"
+    ROLE_MODELS="${2:-}"
+    python3 -c "
+import json, sys
+role = '$ROLE_NAME'
+if not role:
+    sys.stderr.write('Error: --set-role-models requires <role> <comma-separated-model-ids>\n')
+    sys.exit(1)
+models = [m.strip() for m in '$ROLE_MODELS'.split(',') if m.strip()]
+with open('$CONFIG_FILE', 'r') as f:
+    data = json.load(f)
+routing = data.setdefault('persona_routing', {})
+routing[role] = models
+with open('$CONFIG_FILE', 'w') as f:
+    json.dump(data, f, indent=2)
+print('[+] Persona ' + role + ' routing set to: ' + (', '.join(models) if models else '(auto policy)'))
+"
+    exit 0
+  fi
+  if [[ "${1:-}" == "--validate" ]]; then
+    exec python3 "$SCRIPT_DIR/scripts/model_registry.py" --config "$CONFIG_FILE" validate
   fi
   if [[ "${1:-}" == "--discovery" ]]; then
     if [ -f "$CONFIG_FILE" ]; then
@@ -410,7 +501,7 @@ with open('$CONFIG_FILE', 'w') as f:
     fi
     exit 0
   fi
-  echo "Usage: amase config [--show|--model-tier|--mode|--concurrency|--set-concurrency <sequential|parallel>|--set-mode <mode>|--discovery]"
+  echo "Usage: amase config [--show|--routing|--mode|--set-mode <mode>|--concurrency|--set-concurrency <sequential|parallel>|--set-prefer <free|local|paid|balanced>|--set-allow-tiers <free,local,paid,unknown>|--set-max-cost <usd|null>|--set-role-models <role> <ids>|--validate|--discovery]"
   exit 1
 fi
 
@@ -500,7 +591,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --pro)
-      export AMASE_MODEL_TIER=pro
+      export AMASE_ROUTING_PREFER=paid
       shift
       ;;
     --once|-1|--single|step)
@@ -530,6 +621,17 @@ fi
 cd "$TARGET_DIR"
 auto_heal_governance "$TARGET_DIR"
 sync_dirty_governance "$TARGET_DIR"
+
+RUN_CFG="$TARGET_DIR/.amase/config.json"
+if [[ ! -f "$RUN_CFG" ]]; then
+  echo "[-] Error: $RUN_CFG not found. Run 'amase init' first."
+  exit 1
+fi
+RUN_SCHEMA=$(jq -r '.schema_version // 0' "$RUN_CFG" 2>/dev/null || echo "0")
+if [[ "$RUN_SCHEMA" != "3" ]]; then
+  echo "[-] Error: unsupported config schema v$RUN_SCHEMA in $RUN_CFG; AMASE requires schema v3. Back up the old file and run 'amase init' (no automatic migration)."
+  exit 1
+fi
 
 # Sleep & Lid-Close Inhibition: prevent Linux laptop sleep/hibernation while autonomous loop is active
 if command -v systemd-inhibit >/dev/null 2>&1 && [[ -z "${AMASE_INHIBITED:-}" ]]; then

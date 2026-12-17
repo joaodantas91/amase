@@ -21,7 +21,7 @@ import scout
 import status as status_mod
 from telemetry import record as record_telemetry
 
-MODEL = os.getenv("PM_MODEL", "scout-fleet")
+MODEL = os.getenv("PM_MODEL", "")
 
 
 def _resolve_task_state_dir(
@@ -583,6 +583,7 @@ def _run_pm_fleet_query(
             system_prompt=pm_prompt,
             model_hint=MODEL,
             title=title,
+            role="pm",
         )
         duration = int(time.time() - t0)
         usage = get_last_usage()
@@ -591,7 +592,7 @@ def _run_pm_fleet_query(
                 repo_dir,
                 task_id=task_id,
                 role="pm",
-                model=usage.get("model") or MODEL,
+                model=usage.get("model") or MODEL or "auto",
                 duration_seconds=duration,
                 tokens_in=usage.get("tokens_in", 0),
                 tokens_out=usage.get("tokens_out", 0),

@@ -1,6 +1,6 @@
 # Autonomous Multi-Agent Swarm Orchestrator (AMASE)
 
-A unified CLI for orchestrating autonomous AI fleets with isolated Git worktrees, pre-commit sandboxing, and configurable free (`$0`) or Pro model tiers.
+A unified CLI for orchestrating autonomous AI fleets with isolated Git worktrees, pre-commit sandboxing, and a provider-agnostic routed model fleet.
 
 ---
 
@@ -8,7 +8,8 @@ A unified CLI for orchestrating autonomous AI fleets with isolated Git worktrees
 
 - **Isolated worktree execution**: Each task runs on an isolated branch/worktree (`.worktrees/<TASK-ID>`), never polluting `main`.
 - **Pre-commit sandboxing**: Executable hooks block forbidden files (`package.json`, `.amase/scope.md`) and patterns (`as any`, `@ts-ignore`).
-- **Dual-tier model fleet**: Supports `$0` free-tier models (direct free-fleet provider routing via OpenCode CLI / API keys) and `pro` tier (`agy` Pro models via `--pro` or `model_tier: "pro"`).
+- **Provider- and runner-agnostic models**: `scripts/model_registry.py` discovers available models from installed runners (OpenCode, agy, local Ollama), overlays your declared metadata, and resolves per-persona candidates from an explicit routing policy. No provider is hardcoded as "pro" and no single runner is required.
+- **Explicit routing policy**: Choose `free`, `local`, `paid`, or `balanced` preferences, allowed tiers, fallback behavior, cost limits, and per-role model lists in `.amase/config.json`.
 - **Token-diet governance**: Strict scope boundaries via `.amase/scope.md`, local AST symbol extraction (`scripts/outline-ast.py`), and 0-token host offloading.
 - **Automatic settlement & release**: Test gate → diff audit → merge → backlog update → worktree prune → SemVer release.
 - **Sleep inhibition**: Automatically engages `systemd-inhibit` on Linux during autonomous loops (bypass with `--no-inhibit`).
@@ -18,11 +19,12 @@ A unified CLI for orchestrating autonomous AI fleets with isolated Git worktrees
 ## Quick Start
 
 ```bash
-amase init ./my-project                     # 1. Scaffold .amase/ governance & AGENTS.md
-cp .env.example .env                        # 2. Add free-fleet API keys (NVIDIA NIM, Groq, OpenRouter, Kilo, Mistral, OpenCode Zen)
-amase doctor --heal                         # 3. Verify environment and heal missing governance files
-amase task "Implement settings toggle"      # 4. Decompose objective into BACKLOG.md
-amase ./my-project                          # 5. Run the autonomous loop
+amase init ./my-project                     # 1. Scaffold .amase/ governance (schema v3) & AGENTS.md
+amase models ./my-project                   # 2. Inspect discovered/configured models
+amase config --set-prefer paid              # 3. Select a routing policy (optional)
+amase doctor --heal                         # 4. Verify environment and model routing
+amase task "Implement settings toggle"      # 5. Decompose objective into BACKLOG.md
+amase ./my-project                          # 6. Run the autonomous loop
 ```
 
 ---
@@ -35,9 +37,10 @@ amase ./my-project                          # 5. Run the autonomous loop
 |---|---|
 | `amase [OPTIONS] [dir]` | Run continuous autonomous loop on target repository |
 | `amase run [OPTIONS] [dir]` | Explicit alias for running the autonomous loop |
-| `amase status [dir]` | Show unified project, backlog, worktree, and model fleet status |
+| `amase status [dir]` | Show unified project, backlog, worktree, and routed model status |
 | `amase init [dir]` | Scaffold `.amase/` (`scope.md`, `discovery.md`, `config.json`, `test-gate.sh`) and `AGENTS.md` |
-| `amase doctor [dir] [--heal]` | Check Git, Python 3.10+, Node/Bun, OpenCode CLI, Ptyxis, and API keys; `--heal` repairs governance |
+| `amase doctor [dir] [--heal]` | Check Git, Python, runner CLIs, API keys, governance, and model routing; `--heal` repairs missing v3 files |
+| `amase models [dir] [options]` | List discovered/configured models with runner, tier, source and availability (`--json`, `--refresh`) |
 | `amase task [--dry-run] <goal>` | Decompose objective via Project Manager into `BACKLOG.md` |
 | `amase reorder [dir] [--dry-run]` | Reorder active `BACKLOG.md` tasks by priority and dependencies |
 | `amase research [options] [query]` | Run read-only Researcher brief (`<2KB`) on codebase & dependencies |
@@ -49,7 +52,7 @@ amase ./my-project                          # 5. Run the autonomous loop
 | `amase abort <task_id> [dir]` | Unmount worktree (`git worktree remove --force`), prune branch, and reset task state |
 | `amase release [mode] [options]` | Bump SemVer version, promote `CHANGELOG.md`, commit, and tag (`auto\|patch\|minor\|major`) |
 | `amase config [options]` | View or modify `.amase/config.json` settings |
-| `amase stats [dir]` | Display telemetry ledger (roles, models, token counts, durations, `$0` cost) |
+| `amase stats [dir]` | Display telemetry ledger (roles, models, token counts, durations) |
 | `amase incidents [options]` | Inspect global engine incident registry (`~/.amase/engine_issues.jsonl`) |
 | `amase ui-check <url>` | Headless UI layout, asset, and console error validator (`--viewport WxH`, `--json`) |
 | `amase test-wiring [dir]` | End-to-end simulation of worktree, AST extraction, hooks, and settlement |
@@ -59,7 +62,7 @@ amase ./my-project                          # 5. Run the autonomous loop
 | Flag | Description |
 |---|---|
 | `--headless`, `--no-gui` | Run workers in background without opening terminal tabs |
-| `--pro` | Force Pro AI model tier (`agy` Pro models) |
+| `--pro` | Prefer paid models for this run (`routing.prefer` override) |
 | `--once`, `-1`, `step` | Execute a single task and exit cleanly |
 | `--no-inhibit` | Bypass `systemd-inhibit` sleep inhibition lock |
 | `--no-release` | Skip automatic SemVer release at the end of the backlog loop |
@@ -71,9 +74,14 @@ amase ./my-project                          # 5. Run the autonomous loop
 | Flag | Description |
 |---|---|
 | `--show` | Display full `.amase/config.json` |
+| `--routing` | Display `routing` policy block as JSON |
 | `--mode` / `--set-mode <mode>` | Show or set mode (`autonomous`, `manual`, or `interactive`) |
 | `--concurrency` / `--set-concurrency <mode>` | Show or set concurrency (`sequential` or `parallel`) |
-| `--model-tier` / `--set-tier <tier>` | Show or set model tier (`free` or `pro`) |
+| `--set-prefer <free\|local\|paid\|balanced>` | Set routing preference and its default allowed tier order |
+| `--set-allow-tiers <free,local,paid,unknown>` | Restrict auto-fallback tiers explicitly |
+| `--set-max-cost <usd\|null>` | Set optional per-task cost ceiling metadata |
+| `--set-role-models <role> <comma-separated-ids>` | Set explicit ordered model list for a persona role |
+| `--validate` | Validate configured models against live discovery |
 | `--discovery` | Show discovery enabled status |
 
 ### `amase defer` Subcommands
@@ -106,42 +114,56 @@ AMASE coordinates specialized personas defined in `personas/`:
 
 ## Configuration (`.amase/config.json`)
 
+Schema v3 is required. Existing v2 configs fail hard with backup/migration guidance; AMASE does not auto-migrate v2.
+
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "mode": "autonomous",
   "concurrency": "sequential",
-  "model_tier": "free",
-  "discovery": { "enabled": false, "max_slices": 2 },
-  "ui": {
-    "builder_visible_tab": true,
-    "sentinel_visible_tab": true,
-    "headless_analyzers": false,
-    "target_url": ""
+  "routing": {
+    "prefer": "paid",
+    "allow_tiers": ["paid", "free", "local"],
+    "allow_fallbacks": true,
+    "max_cost_per_task_usd": null
+  },
+  "models": {
+    "opencode-go/deepseek-v4.1-flash": {
+      "runner": "opencode",
+      "provider": "opencode-go",
+      "tier": "paid",
+      "cost": { "input": 0.15, "output": 0.60 },
+      "capabilities": ["coding", "tools"]
+    }
   },
   "persona_routing": {
-    "builder": ["nvidia/nvidia/nemotron-3.5-lightning-30b-a3b", "openrouter/openrouter/free"],
-    "pm": ["groq/openai/gpt-oss-120b"],
-    "scout": ["groq/openai/gpt-oss-120b"],
-    "sentinel": ["nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"],
-    "designer": ["groq/openai/gpt-oss-120b"]
-  }
+    "builder": ["opencode-go/deepseek-v4.1-flash"],
+    "pm": ["opencode-go/deepseek-v4.1-flash"],
+    "scout": ["opencode-go/deepseek-v4.1-flash"],
+    "sentinel": ["opencode-go/deepseek-v4.1-flash"],
+    "designer": ["opencode-go/deepseek-v4.1-flash"],
+    "reviewer": ["opencode-go/deepseek-v4.1-flash"],
+    "researcher": ["opencode-go/deepseek-v4.1-flash"]
+  },
+  "ui": { "builder_visible_tab": true, "target_url": "" },
+  "discovery": { "enabled": true, "max_slices": 2 }
 }
 ```
 
-- `schema_version`: Configuration schema version (`2`).
-- `mode`: `manual` (halts on empty `BACKLOG.md`), `autonomous` (continuous loop), or `interactive`.
-- `concurrency`: `sequential` (single-worker) or `parallel` (disjoint worktrees).
-- `model_tier`: `free` (`$0` direct free-fleet routing) or `pro` (`agy` Pro models).
-- `discovery`: Auto-expands backlog via Scout when `<3` tasks remain in `autonomous` mode.
-- `ui`: Controls visible terminal tabs, headless analyzers, and optional `target_url` for `amase ui-check`.
-- `persona_routing`: Ordered fallback model lists per persona (`builder`, `pm`, `scout`, `sentinel`, `designer`).
+- `schema_version`: must be `3`; older schemas abort with backup instructions.
+- `routing.prefer`: `free`, `local`, `paid`, or `balanced`; sets default tier order for auto-fallback.
+- `routing.allow_tiers`: optional explicit tier allow/order list (`free`, `local`, `paid`, `unknown`).
+- `routing.allow_fallbacks`: append policy-allowed discovered models after explicit persona lists.
+- `models`: optional metadata overrides (runner, provider, tier, cost, capabilities, local) per model ID.
+- `persona_routing`: explicit ordered candidate model IDs per persona role; explicit entries always run first.
+- Discovery adapters scan available runners/services: OpenCode (`opencode models`), agy (`agy models`), Ollama (`/api/tags`), plus configured metadata.
 
 ---
 
 ## Architecture & Verification
 
-- **Token Efficiency**: Host scripts handle Git worktrees (`scripts/run-task.sh`), AST extraction (`scripts/outline-ast.py`), prompt assembly (`scripts/generate-agent.sh`), fleet routing (`scripts/fleet.py`, `scripts/quota_manager.py`), and settlement (`scripts/settle-task.sh`) at 0 LLM tokens.
+- **Token Efficiency**: Host scripts handle Git worktrees (`scripts/run-task.sh`), AST extraction (`scripts/outline-ast.py`), prompt assembly (`scripts/generate-agent.sh`), model discovery/routing (`scripts/model_registry.py`), quota cooldowns (`scripts/quota_manager.py`), and settlement (`scripts/settle-task.sh`) at 0 LLM tokens.
+- **Quota Safety**: Model-level cooldown caches prevent one exhausted model from poisoning sibling models; provider-wide cooldowns are explicit.
 - **Self-Improvement Loop**: External runs log tool failures via `scripts/engine_incident.py` to `~/.amase/engine_issues.jsonl`; `scripts/scout.py` ingests them as `TASK-ENG-XX` slices in the orchestrator repo.
 - **UI Validation & MCP**: `scripts/ui_validator.py` powers `amase ui-check`, and `scripts/ui_mcp_server.py` exposes `validate_ui` over stdio for MCP-compatible IDEs.
 - **Verify & Commit**: Run `.amase/test-gate.sh` before committing; the pre-commit hook enforces test gates and blocks forbidden files/patterns.
