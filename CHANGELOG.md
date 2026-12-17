@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - test(TASK-166): verify get_models loader in scripts/fleet.py
 - test(TASK-165): add CLI wiring unit test for dispatch-worker.sh runners and fleet.yaml fixture
 - chore(TASK-161): clean generic project discovery.md template
+- test(TASK-169): verify detached tmux fallback when no GUI terminal is available
 
 ### Added
 - feat(TASK-159): load ~/.amase/fleet.yaml with config/fleet.yaml fallback
