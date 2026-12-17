@@ -389,6 +389,34 @@ class TestRunTaskRetryAndSplit(unittest.TestCase):
         committed = self._git_in_worktree(wt, "commit", "-m", "clean change")
         self.assertEqual(committed.returncode, 0, committed.stdout + committed.stderr)
 
+    def test_legacy_hook_blocks_large_diff_with_type_bypass(self):
+        wt = self._create_worktree("TASK-86")
+        lines = ["const x = y as any;"] + [f"const v{i} = {i};" for i in range(20000)]
+        self._stage_in_worktree(wt, "src/large.ts", "\n".join(lines) + "\n")
+        blocked = self._git_in_worktree(wt, "commit", "-m", "large diff with bypass")
+        self.assertNotEqual(blocked.returncode, 0, blocked.stdout + blocked.stderr)
+        self.assertIn("BLOCKED", blocked.stderr)
+
+    def test_legacy_hook_blocks_whitespace_variant_of_as_any(self):
+        wt = self._create_worktree("TASK-85")
+        self._stage_in_worktree(wt, "src/space.ts", "const value = readValue() as  any;\n")
+        blocked = self._git_in_worktree(wt, "commit", "-m", "as  any")
+        self.assertNotEqual(blocked.returncode, 0, blocked.stdout + blocked.stderr)
+        self.assertIn("BLOCKED", blocked.stderr)
+
+    def test_legacy_hook_allows_has_any_false_positive(self):
+        wt = self._create_worktree("TASK-84")
+        self._stage_in_worktree(wt, "src/word.ts", "const msg = 'has any value';\n")
+        committed = self._git_in_worktree(wt, "commit", "-m", "has any")
+        self.assertEqual(committed.returncode, 0, committed.stdout + committed.stderr)
+
+    def test_legacy_hook_scans_additional_extensions(self):
+        wt = self._create_worktree("TASK-83")
+        self._stage_in_worktree(wt, "src/mod.mts", "export const x = getX() as any;\n")
+        blocked = self._git_in_worktree(wt, "commit", "-m", "mts bypass")
+        self.assertNotEqual(blocked.returncode, 0, blocked.stdout + blocked.stderr)
+        self.assertIn("BLOCKED", blocked.stderr)
+
     def test_deduplicates_existing_worktree_skills_dir(self):
         caveman_dir = os.path.join(self.repo_dir, "skills", "caveman")
         os.makedirs(caveman_dir, exist_ok=True)

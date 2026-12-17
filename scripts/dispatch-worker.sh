@@ -210,8 +210,8 @@ while IFS= read -r f; do
   fi
 done <<< "$STAGED_FILES"
 
-TS_DIFF="$(git diff --cached --unified=0 -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.svelte' 2>/dev/null || true)"
-if printf '%s\n' "$TS_DIFF" | grep '^+' | grep -v '^+++' | grep -qE '(as any|@ts-ignore)'; then
+TS_DIFF="$(git diff --cached --unified=0 -- '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' '*.svelte' '*.vue' 2>/dev/null || true)"
+if printf '%s\n' "$TS_DIFF" | grep '^+' | grep -v '^+++' | grep -E '(^|[^A-Za-z0-9_$])as[[:space:]]+any([^A-Za-z0-9_$]|$)|@ts-ignore' >/dev/null; then
   echo "[-] BLOCKED: Forbidden type bypass ('as any' or '@ts-ignore') found in staged changes." >&2
   exit 1
 fi
