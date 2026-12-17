@@ -905,3 +905,13 @@ Maintained autonomously to keep active task context dense and under token budget
   - **Goal:** Update the inline pre-commit hook injected by `scripts/run-task.sh` to block `.env`/`.env.*` files and type bypasses (`as any`, `@ts-ignore`) in the same added-line-only, Svelte-inclusive way as `scripts/dispatch-worker.sh`, and add a regression test verifying the legacy hook blocks forbidden files and bypasses. (`Priority`: `P2`, `Confidence`: `MEDIUM`, `Evidence`: `scripts/run-task.sh:414`, `scripts/run-task.sh:429`, `scripts/dispatch-worker.sh:192`)
   - **Files:** `scripts/run-task.sh`, `tests/test_run_task.py`
   - **Criteria:** `python3 -m unittest tests/test_run_task.py && bash -n scripts/run-task.sh && .amase/test-gate.sh` exits 0.
+
+- [x] **TASK-SEC-01: Remediate Sentinel Audit Findings**
+	# AMASE Orchestrator Backlog
+
+Autonomous task queue for improving the orchestrator itself.
+The builder implements the first uncompleted task `[ ]`, verifies that `.amase/test-gate.sh` passes with exit code 0, and marks it `[x]`.
+
+---
+
+## Active Queue
