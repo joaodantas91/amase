@@ -77,8 +77,10 @@ record_settlement_failure() {
   local detail="${3:-}"
   mkdir -p "$FAILURE_DIR"
   printf "%s\n" "$reason" > "$FAILURE_REASON_FILE"
-  if [[ -n "$detail" ]]; then
-    printf "%s\n" "$detail" | tail -n 30 > "$FAILURE_LOG_FILE"
+  if [[ -f "$detail" ]]; then
+    cp "$detail" "$FAILURE_LOG_FILE"
+  elif [[ -n "$detail" ]]; then
+    printf "%s\n" "$detail" > "$FAILURE_LOG_FILE"
   else
     printf "%s\n" "$reason" > "$FAILURE_LOG_FILE"
   fi
@@ -87,7 +89,9 @@ record_settlement_failure() {
     prev_cnt=$(cat "$FAILURE_COUNT_FILE" 2>/dev/null || echo 0)
     [[ "$prev_cnt" =~ ^[0-9]+$ ]] || prev_cnt=0
   fi
-  echo $((prev_cnt + 1)) > "$FAILURE_COUNT_FILE"
+  local next_cnt=$((prev_cnt + 1))
+  cp "$FAILURE_LOG_FILE" "$FAILURE_DIR/$TASK_ID.attempt-$next_cnt.log"
+  echo "$next_cnt" > "$FAILURE_COUNT_FILE"
   if [[ -f "$ORCHESTRATOR_DIR/scripts/diagnose-failure.py" ]]; then
     python3 "$ORCHESTRATOR_DIR/scripts/diagnose-failure.py" "$TARGET_REPO" "$TASK_ID" "${META_MODEL:-unknown}" "" 0 "$sig" "$reason" 2>/dev/null || true
   fi
@@ -96,21 +100,38 @@ record_settlement_failure() {
 run_worktree_gate() {
   local label="$1"
   shift
-  local gate_tmp
-  gate_tmp=$(mktemp /tmp/amase-settle-gate.XXXXXX)
-  if ! (cd "$WORKTREE_PATH" && ./.amase/test-gate.sh "$@") >"$gate_tmp" 2>&1; then
-    cat "$gate_tmp"
-    local gate_err
-    gate_err=$(grep -iE "error|fail|syntax|exception|assert|traceback|not executable" "$gate_tmp" | tail -n 5 | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-160 || true)
-    [[ -z "$gate_err" ]] && gate_err=$(tail -n 3 "$gate_tmp" | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-160 || true)
-    local reason="$label failed in worktree${gate_err:+: $gate_err}"
-    echo "[-] $reason"
-    record_settlement_failure "COMPILER_ERROR" "$reason" "$(cat "$gate_tmp")"
-    rm -f "$gate_tmp"
+  local gate_stdout gate_stderr gate_log gate_status gate_err next_cnt
+  gate_stdout=$(mktemp /tmp/amase-settle-stdout.XXXXXX)
+  gate_stderr=$(mktemp /tmp/amase-settle-stderr.XXXXXX)
+  if (cd "$WORKTREE_PATH" && ./.amase/test-gate.sh "$@") >"$gate_stdout" 2>"$gate_stderr"; then
+    gate_status=0
+  else
+    gate_status=$?
+  fi
+  cat "$gate_stdout"
+  cat "$gate_stderr" >&2
+  if [[ "$gate_status" -ne 0 ]]; then
+    next_cnt=$(cat "$FAILURE_COUNT_FILE" 2>/dev/null || echo 0)
+    [[ "$next_cnt" =~ ^[0-9]+$ ]] || next_cnt=0
+    next_cnt=$((next_cnt + 1))
+    gate_log="$FAILURE_DIR/$TASK_ID.attempt-$next_cnt.log"
+    mkdir -p "$FAILURE_DIR"
+    {
+      echo "=== stdout ==="
+      cat "$gate_stdout"
+      echo "=== stderr ==="
+      cat "$gate_stderr"
+    } > "$gate_log"
+    gate_err=$(grep -iE "error|fail|syntax|exception|assert|traceback|not executable" "$gate_log" | tail -n 12 | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-1200 || true)
+    [[ -z "$gate_err" ]] && gate_err=$(tail -n 12 "$gate_log" | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-1200 || true)
+    local reason="$label failed in worktree. Full stdout/stderr: $gate_log"
+    [[ -n "$gate_err" ]] && reason+="; excerpt: $gate_err"
+    echo "[-] $reason" >&2
+    record_settlement_failure "COMPILER_ERROR" "$reason" "$gate_log"
+    rm -f "$gate_stdout" "$gate_stderr"
     exit 1
   fi
-  cat "$gate_tmp"
-  rm -f "$gate_tmp"
+  rm -f "$gate_stdout" "$gate_stderr"
 }
 
 echo "========================================================"

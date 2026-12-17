@@ -94,6 +94,14 @@ FAILURE_DIR="$TARGET_REPO/.amase/failures"
 FAILURE_REASON_FILE="$FAILURE_DIR/$TASK_ID.reason"
 FAILURE_LOG_FILE="$FAILURE_DIR/$TASK_ID.log"
 FAILURE_COUNT_FILE="$FAILURE_DIR/$TASK_ID.count"
+CANCEL_FILE="$FAILURE_DIR/$TASK_ID.cancelled"
+TASK_LOCK_FILE="$FAILURE_DIR/$TASK_ID.lock"
+
+if [[ -f "$CANCEL_FILE" ]]; then
+  echo "[!] Task $TASK_ID is cancelled; no retry or worktree will be created."
+  exit 0
+fi
+mkdir -p "$FAILURE_DIR"
 
 if [ -d "$WORKTREE_PATH" ]; then
   if [[ -f "$WORKTREE_PATH/.amase-failed" || -f "$WORKTREE_PATH/.amase-worker.log" ]]; then
@@ -207,12 +215,20 @@ FAILURE_COUNT=$(echo "$FAILURE_INFO" | head -n 1)
 PREV_FAILURE_OUTPUT=$(echo "$FAILURE_INFO" | tail -n +2)
 
 if [[ "$SPLIT_THRESHOLD" =~ ^[0-9]+$ ]] && [[ "$FAILURE_COUNT" -ge "$SPLIT_THRESHOLD" ]]; then
+  exec 9>"$TASK_LOCK_FILE"
+  flock -x 9
+  if [[ -f "$CANCEL_FILE" ]]; then
+    flock -u 9
+    echo "[!] Task $TASK_ID is cancelled; skipping auto-split."
+    exit 0
+  fi
   echo "[!] Task $TASK_ID has failed $FAILURE_COUNT time(s) (threshold: $SPLIT_THRESHOLD). Auto-splitting via scripts/pm.py --split..."
   if [[ -f "$ORCHESTRATOR_DIR/scripts/pm.py" ]]; then
     python3 "$ORCHESTRATOR_DIR/scripts/pm.py" --split "$TASK_ID" --repo "$TARGET_REPO" || {
       echo "[!] Warning: scripts/pm.py --split exited non-zero; continuing task setup." >&2
     }
   fi
+  flock -u 9
 fi
 
 # 2b. Auto-commit dirty governance state on main before worktree branching
@@ -224,10 +240,18 @@ if [[ -n "$DIRTY_GOV" ]]; then
 fi
 
 # 3. Create isolated ephemeral worktree
+exec 9>"$TASK_LOCK_FILE"
+flock -x 9
+if [[ -f "$CANCEL_FILE" ]]; then
+  flock -u 9
+  echo "[!] Task $TASK_ID is cancelled; skipping worktree creation."
+  exit 0
+fi
 echo "[+] Creating Git worktree on branch $BRANCH_NAME..."
 git -C "$TARGET_REPO" branch -D "$BRANCH_NAME" 2>/dev/null || true
 mkdir -p "$(dirname "$WORKTREE_PATH")"
 git -C "$TARGET_REPO" worktree add -b "$BRANCH_NAME" "$WORKTREE_PATH"
+flock -u 9
 
 for pattern in ".amase-*" ".amase_*"; do
   if ! grep -qFx "$pattern" "$WORKTREE_PATH/.gitignore" 2>/dev/null; then

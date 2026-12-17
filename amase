@@ -229,7 +229,7 @@ if [[ "${1:-}" == "abort" ]]; then
     exit 1
   fi
   TARGET_REPO="${2:-$TARGET_DIR}"
-  exec "$SCRIPT_DIR/scripts/abort-task.sh" --repo "$TARGET_REPO" --task "$TASK_ID"
+  exec "$SCRIPT_DIR/scripts/abort-task.sh" --repo "$TARGET_REPO" --task "$TASK_ID" --cancel
 fi
 
 if [[ "${1:-}" == "status" ]]; then
@@ -839,9 +839,15 @@ except Exception:
   FAILURE_REASON_FILE="$TARGET_DIR/.amase/failures/$TASK_ID.reason"
   FAILURE_LOG_FILE="$TARGET_DIR/.amase/failures/$TASK_ID.log"
   FAILURE_COUNT_FILE="$TARGET_DIR/.amase/failures/$TASK_ID.count"
+  CANCEL_FILE="$TARGET_DIR/.amase/failures/$TASK_ID.cancelled"
   LAST_FAIL_REASON=""
 
   while [[ $ATTEMPT -le $MAX_RETRIES ]]; do
+    if [[ -f "$CANCEL_FILE" ]]; then
+      LAST_FAIL_REASON="ABORTED_BY_USER"
+      echo "[!] Task $TASK_ID was aborted; skipping retries."
+      break
+    fi
     ATTEMPT=$((ATTEMPT + 1))
     if [[ $ATTEMPT -gt 1 && -s "$FAILURE_REASON_FILE" ]]; then
       LAST_FAIL_REASON=$(head -n 1 "$FAILURE_REASON_FILE" 2>/dev/null || true)
@@ -859,6 +865,11 @@ except Exception:
       fi
     fi
     "$SCRIPT_DIR/scripts/run-task.sh" "${RUN_TASK_ARGS[@]}"
+    if [[ -f "$CANCEL_FILE" ]]; then
+      LAST_FAIL_REASON="ABORTED_BY_USER"
+      echo "[!] Task $TASK_ID was aborted; skipping worker dispatch and retries."
+      break
+    fi
     WORKTREE_PATH="$TARGET_DIR/.worktrees/$TASK_ID"
 
     # 6. Dispatch Worker to implement the task
@@ -866,6 +877,11 @@ except Exception:
     PROMPT="Read .amase-rules.md and implement task $TASK_ID: $TASK_DESC. Verify all tests pass with exit code 0. When finished, commit your changes with git."
 
     if "$SCRIPT_DIR/scripts/dispatch-worker.sh" "$WORKTREE_PATH" "$PROMPT"; then
+      if [[ -f "$CANCEL_FILE" ]]; then
+        LAST_FAIL_REASON="ABORTED_BY_USER"
+        echo "[!] Task $TASK_ID was aborted; skipping settlement and retries."
+        break
+      fi
       echo "[+] Worker reported completion for $TASK_ID. Validating & settling..."
       CHANGED_COUNT=$((git -C "$TARGET_DIR" diff --name-only "main..$BRANCH_NAME" 2>/dev/null || true) | wc -l | tr -d ' ')
       FILES_LABEL="${CHANGED_COUNT:-0} files"
@@ -885,6 +901,11 @@ except Exception:
         render_task_banner "--task-complete" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "$FILES_LABEL" "$UPDATED_DONE" "$TOTAL_TASKS" "$ELAPSED_SECS"
         break
       else
+        if [[ -f "$CANCEL_FILE" ]]; then
+          LAST_FAIL_REASON="ABORTED_BY_USER"
+          echo "[!] Task $TASK_ID was aborted during settlement; skipping retries."
+          break
+        fi
         FAIL_REASON=""
         [[ -s "$FAILURE_REASON_FILE" ]] && FAIL_REASON=$(head -n 1 "$FAILURE_REASON_FILE" 2>/dev/null || true)
         [[ -z "$FAIL_REASON" ]] && FAIL_REASON="SETTLEMENT_REJECTED"
@@ -898,6 +919,11 @@ except Exception:
         "$SCRIPT_DIR/scripts/abort-task.sh" --repo "$TARGET_DIR" --task "$TASK_ID" 2>/dev/null || true
       fi
     else
+      if [[ -f "$CANCEL_FILE" ]]; then
+        LAST_FAIL_REASON="ABORTED_BY_USER"
+        echo "[!] Task $TASK_ID was aborted; skipping retries."
+        break
+      fi
       FAIL_REASON=""
       [[ -s "$FAILURE_REASON_FILE" ]] && FAIL_REASON=$(head -n 1 "$FAILURE_REASON_FILE" 2>/dev/null || true)
       [[ -z "$FAIL_REASON" ]] && FAIL_REASON="WORKER_ATTEMPT_${ATTEMPT}_FAILED"

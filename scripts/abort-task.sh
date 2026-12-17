@@ -8,6 +8,7 @@ set -euo pipefail
 
 TARGET_REPO=""
 TASK_ID=""
+CANCEL_TASK=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -18,6 +19,10 @@ while [[ $# -gt 0 ]]; do
     --task)
       TASK_ID="$2"
       shift 2
+      ;;
+    --cancel)
+      CANCEL_TASK=true
+      shift
       ;;
     *)
       if [[ -z "$TASK_ID" ]]; then
@@ -36,14 +41,24 @@ if [[ -z "$TARGET_REPO" ]]; then
 fi
 
 if [[ -z "$TASK_ID" ]]; then
-  echo "Usage: $0 --repo <repo_path> --task <task_id>"
+  echo "Usage: $0 --repo <repo_path> --task <task_id> [--cancel]"
   exit 1
 fi
 
 WORKTREE_PATH="$TARGET_REPO/.worktrees/$TASK_ID"
 BRANCH_NAME="feature/$TASK_ID"
+CANCEL_FILE="$TARGET_REPO/.amase/failures/$TASK_ID.cancelled"
+TASK_LOCK_FILE="$TARGET_REPO/.amase/failures/$TASK_ID.lock"
 
 echo "[+] Aborting task: $TASK_ID in $TARGET_REPO..."
+
+if [[ "$CANCEL_TASK" == "true" ]]; then
+  mkdir -p "$(dirname "$CANCEL_FILE")"
+  exec 9>"$TASK_LOCK_FILE"
+  flock -x 9
+  touch "$CANCEL_FILE"
+  flock -u 9
+fi
 
 # 1. Close worker terminal tab if registered
 if [[ -f "$WORKTREE_PATH/.amase-tty" ]]; then

@@ -82,9 +82,8 @@ fi
 # 2.2 Run Dedicated AMASE Python Unit Test Suite
 if [[ -d "tests" ]]; then
   echo "[+] Running AMASE Python Unit Tests (tests/)..."
-  TEST_OUT=$(python3 -m unittest discover tests 2>&1)
-  TEST_COUNT=$(echo "$TEST_OUT" | grep -oE "Ran [0-9]+ test(s)?" || echo "Tests passed")
-  echo "  ✓ AMASE Unit Test Suite passed ($TEST_COUNT)"
+  python3 -m unittest discover tests
+  echo "  ✓ AMASE Unit Test Suite passed"
 fi
 
 # 2.1 Validate JavaScript syntax and heuristics self-test

@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1167,6 +1168,81 @@ class TestCliAndRoutingWiring(unittest.TestCase):
             self.assertIn("TASK-02: TEST_GATE_FAILED_UNIT_TEST", res.stdout)
 
             self.assertFalse(os.path.exists(notify_log))
+
+    def test_abort_during_active_attempt_prevents_coordinator_retry(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            runner_amase, project_dir, bin_dir, _ = self._setup_mock_amase_loop_env(
+                tmpdir, ["TASK-01"]
+            )
+            scripts_dir = os.path.join(os.path.dirname(runner_amase), "scripts")
+            shutil.copy2(os.path.join(REPO_ROOT, "scripts", "abort-task.sh"), os.path.join(scripts_dir, "abort-task.sh"))
+
+            with open(os.path.join(scripts_dir, "run-task.sh"), "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    "set -euo pipefail\n"
+                    "REPO=\"\"; TASK=\"\"\n"
+                    "while [[ $# -gt 0 ]]; do\n"
+                    "  case \"$1\" in\n"
+                    "    --repo) REPO=\"$2\"; shift 2 ;;\n"
+                    "    --task) TASK=\"$2\"; shift 2 ;;\n"
+                    "    *) shift ;;\n"
+                    "  esac\n"
+                    "done\n"
+                    "echo \"$TASK\" >> \"$REPO/run-task-calls\"\n"
+                    "mkdir -p \"$REPO/.worktrees/$TASK\"\n"
+                )
+            with open(os.path.join(scripts_dir, "dispatch-worker.sh"), "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    "set -euo pipefail\n"
+                    "REPO=\"${1%%/.worktrees/*}\"\n"
+                    "TASK=\"$(basename \"$1\")\"\n"
+                    "touch \"$REPO/worker-ready\"\n"
+                    "while [[ ! -f \"$REPO/.amase/failures/$TASK.cancelled\" ]]; do sleep 0.05; done\n"
+                    "exit 1\n"
+                )
+            for name in ("run-task.sh", "dispatch-worker.sh"):
+                os.chmod(os.path.join(scripts_dir, name), 0o755)
+
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            process = subprocess.Popen(
+                [runner_amase, "--no-inhibit", "--no-release", project_dir],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                env=env,
+            )
+            ready_file = os.path.join(project_dir, "worker-ready")
+            for _ in range(200):
+                if os.path.isfile(ready_file):
+                    break
+                if process.poll() is not None:
+                    self.fail("AMASE exited before starting the active worker attempt")
+                time.sleep(0.05)
+            else:
+                process.kill()
+                self.fail("worker attempt did not start")
+
+            abort = subprocess.run(
+                [runner_amase, "abort", "TASK-01", project_dir],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(abort.returncode, 0, abort.stdout + abort.stderr)
+            output, _ = process.communicate(timeout=30)
+
+            self.assertEqual(process.returncode, 1, output)
+            self.assertIn("ABORTED_BY_USER", output)
+            self.assertNotIn("attempt 2/", output)
+            with open(os.path.join(project_dir, "run-task-calls"), encoding="utf-8") as f:
+                self.assertEqual(f.read().splitlines(), ["TASK-01"])
+            self.assertTrue(os.path.isfile(os.path.join(project_dir, ".amase", "failures", "TASK-01.cancelled")))
+            self.assertFalse(os.path.exists(os.path.join(project_dir, ".worktrees", "TASK-01")))
 
     def test_amase_run_succeeds_when_notify_send_is_not_installed(self):
         with tempfile.TemporaryDirectory() as tmpdir:

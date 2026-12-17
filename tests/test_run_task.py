@@ -105,6 +105,40 @@ class TestRunTaskRetryAndSplit(unittest.TestCase):
         with open(os.path.join(wt, ".amase-rules.md"), "r", encoding="utf-8") as f:
             self.assertIn("TypeError: boom in handler", f.read())
 
+    def test_cancelled_task_does_not_auto_split_or_create_worktree(self):
+        failure_dir = os.path.join(self.repo_dir, ".amase", "failures")
+        os.makedirs(failure_dir, exist_ok=True)
+        with open(os.path.join(failure_dir, "TASK-97.cancelled"), "w", encoding="utf-8") as f:
+            f.write("")
+        retro_dir = os.path.join(self.home_dir, ".amase")
+        os.makedirs(retro_dir, exist_ok=True)
+        with open(os.path.join(retro_dir, "retrospectives.jsonl"), "w", encoding="utf-8") as f:
+            for idx in range(2):
+                f.write(
+                    json.dumps(
+                        {
+                            "project": os.path.abspath(self.repo_dir),
+                            "task_id": "TASK-97",
+                            "failure_signature": "COMPILER_ERROR",
+                            "reason": f"Build failed attempt {idx + 1}",
+                        }
+                    )
+                    + "\n"
+                )
+
+        res = subprocess.run(
+            [RUN_TASK, "--repo", self.repo_dir, "--task", "TASK-97"],
+            env=self._env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("cancelled", res.stdout)
+        self.assertNotIn("Auto-splitting", res.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.repo_dir, ".worktrees", "TASK-97")))
+
     def test_repeated_failure_in_retrospectives_invokes_pm_split(self):
         retro_dir = os.path.join(self.home_dir, ".amase")
         os.makedirs(retro_dir, exist_ok=True)

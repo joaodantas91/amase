@@ -117,19 +117,55 @@ class TestSettleTaskFailureReasons(unittest.TestCase):
         wt = self._create_worktree("TASK-201")
         gate_path = os.path.join(wt, ".amase", "test-gate.sh")
         with open(gate_path, "w", encoding="utf-8") as f:
-            f.write("#!/usr/bin/env bash\necho 'AssertionError: expected 200 got 500' >&2\nexit 1\n")
+            f.write(
+                "#!/usr/bin/env bash\n"
+                "echo 'stdout before failure'\n"
+                "echo 'AssertionError: expected 200 got 500' >&2\n"
+                "exit 1\n"
+            )
         os.chmod(gate_path, 0o755)
 
         res = self._run_settle("TASK-201")
         self.assertNotEqual(res.returncode, 0)
-        self.assertIn("AssertionError: expected 200 got 500", res.stdout)
+        self.assertIn("stdout before failure", res.stdout)
+        self.assertIn("AssertionError: expected 200 got 500", res.stderr)
 
         reason_file = os.path.join(self.repo_dir, ".amase", "failures", "TASK-201.reason")
         log_file = os.path.join(self.repo_dir, ".amase", "failures", "TASK-201.log")
+        attempt_log = os.path.join(self.repo_dir, ".amase", "failures", "TASK-201.attempt-1.log")
         self.assertTrue(os.path.isfile(reason_file))
         self.assertTrue(os.path.isfile(log_file))
+        self.assertTrue(os.path.isfile(attempt_log))
         with open(reason_file, encoding="utf-8") as f:
-            self.assertIn("AssertionError: expected 200 got 500", f.read())
+            reason = f.read()
+        self.assertIn("AssertionError: expected 200 got 500", reason)
+        self.assertIn(attempt_log, reason)
+        with open(attempt_log, encoding="utf-8") as f:
+            attempt_output = f.read()
+        self.assertIn("=== stdout ===\nstdout before failure", attempt_output)
+        self.assertIn("=== stderr ===\nAssertionError: expected 200 got 500", attempt_output)
+
+    def test_each_gate_failure_keeps_a_complete_attempt_log(self):
+        wt = self._create_worktree("TASK-205")
+        gate_path = os.path.join(wt, ".amase", "test-gate.sh")
+        for attempt, detail in ((1, "first attempt"), (2, "second attempt")):
+            with open(gate_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    f"echo 'stdout {detail}'\n"
+                    f"echo 'stderr {detail}: AssertionError' >&2\n"
+                    "exit 1\n"
+                )
+            os.chmod(gate_path, 0o755)
+            res = self._run_settle("TASK-205")
+            self.assertNotEqual(res.returncode, 0)
+
+        failure_dir = os.path.join(self.repo_dir, ".amase", "failures")
+        for attempt, detail in ((1, "first attempt"), (2, "second attempt")):
+            with open(os.path.join(failure_dir, f"TASK-205.attempt-{attempt}.log"), encoding="utf-8") as f:
+                output = f.read()
+            self.assertIn(f"stdout {detail}", output)
+            self.assertIn(f"stderr {detail}: AssertionError", output)
 
     def test_empty_diff_persists_concrete_governance_files_reason(self):
         wt = self._create_worktree("TASK-202")
