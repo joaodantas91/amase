@@ -276,9 +276,9 @@ AGENTS
 fi
 
 if [[ "$IS_HEAL" -eq 1 ]]; then
-  echo "[+] AMASE governance healed in $TARGET_DIR (schema v2)"
+  echo "[+] AMASE governance healed in $TARGET_DIR (schema v3)"
 else
-  echo "[+] AMASE initialized in $TARGET_DIR (schema v2)"
+  echo "[+] AMASE initialized in $TARGET_DIR (schema v3)"
   echo "[+] Detected project type: $PROJECT_TYPE"
   echo "[+] Governance ready: AGENTS.md, .amase/config.json, .amase/scope.md, .amase/discovery.md, .amase/test-gate.sh"
 fi

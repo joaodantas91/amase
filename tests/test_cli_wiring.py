@@ -143,6 +143,9 @@ class TestCliAndRoutingWiring(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("AMASE initialized in", res.stdout)
+            self.assertIn("(schema v3)", res.stdout)
+            self.assertNotIn("schema v2", res.stdout)
             cfg_path = os.path.join(tmpdir, ".amase", "config.json")
             with open(cfg_path, "r") as f:
                 cfg = json.load(f)
@@ -166,6 +169,9 @@ class TestCliAndRoutingWiring(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(heal_res.returncode, 0, heal_res.stderr)
+            self.assertIn("AMASE governance healed in", heal_res.stdout)
+            self.assertIn("(schema v3)", heal_res.stdout)
+            self.assertNotIn("schema v2", heal_res.stdout)
             with open(cfg_path, "r") as f:
                 healed = json.load(f)
             self.assertIn("pm", healed.get("persona_routing", {}))
