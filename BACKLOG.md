@@ -7,9 +7,14 @@ The builder implements the first uncompleted task `[ ]`, verifies that `.amase/t
 
 ## Active Queue
 
-- [ ] **TASK-160: Decouple dispatch-worker Pro runner via fleet.py**
-  - **Goal:** Update `scripts/dispatch-worker.sh` to resolve the Pro runner and models from `scripts/fleet.py` (`~/.amase/fleet.yaml` or `config/fleet.yaml`) supporting `agy`, `opencode`, `claude`, and `codex` instead of hardcoded Gemini lists, with unit tests in `tests/test_cli_wiring.py`.
-  - **Files:** `scripts/dispatch-worker.sh`, `tests/test_cli_wiring.py`
+- [ ] **TASK-163: Expose fleet model lookup API in `scripts/fleet.py`**  
+  - **Goal:** Add a reusable `get_models(runner_name)` function that reads `~/.amase/fleet.yaml` (fallback to `config/fleet.yaml`) and returns the list of models for the given runner (`agy`, `opencode`, `claude`, `codex`).  
+  - **Files:** `scripts/fleet.py`  
+  - **Criteria:** `python3 -c "import scripts.fleet as f; assert isinstance(f.get_models(\"agy\"), list)"` exits 0.
+
+- [ ] **TASK-165: Add unit test for CLI wiring**  
+  - **Goal:** Create `tests/test_cli_wiring.py` that invokes `dispatch-worker.sh` with each supported runner and asserts the output model list matches the data in a temporary fleet.yaml fixture.  
+  - **Files:** `tests/test_cli_wiring.py`  
   - **Criteria:** `python3 -m unittest tests/test_cli_wiring.py` exits 0.
 
 - [ ] **TASK-161: Clean generic project discovery.md template**
