@@ -6,3 +6,4 @@
 5. CHISLE: Read line ranges only. Suppress passing test dumps.
 6. QUALITY GATE: Never mark done until bunx vitest run and bun run check pass with exit code 0 and zero errors.
 7. GIT COMMIT: Always git add and commit before reporting done.
+8. WORKER UI: Invoke `amase` normally so worker terminal tabs open visibly. NEVER add `--headless`/`--no-gui` or set `AMASE_GUI_TAB=0` unless the user explicitly asks for headless/background mode; an AI/non-TTY shell is not a reason to hide worker tabs.
