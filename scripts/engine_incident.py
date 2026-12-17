@@ -81,6 +81,13 @@ def _stable_task_id(signature: str, script: str) -> str:
     return f"TASK-ENG-{hashlib.sha256(key).hexdigest()[:8].upper()}"
 
 
+def syntax_check_command(target_file: str) -> str:
+    """Return a non-vacuous syntax check that fails loudly on a broken script."""
+    if target_file.endswith(".py"):
+        return f"python3 -m py_compile {target_file}"
+    return f"bash -n {target_file}"
+
+
 def format_scout_tasks(limit: int = 3):
     """Format pending engine incidents into stable TASK-ENG-XXXXXXXX markdown blocks for Scout."""
     pending = list_incidents(status="pending")
@@ -110,7 +117,7 @@ def format_scout_tasks(limit: int = 3):
             f"- [ ] **{task_id}: Resolve {sig} in {os.path.basename(script)}**\n"
             f"  - **Goal:** Fix engine limitation ({sig}) observed in project '{proj_base}': {msg}\n"
             f"  - **Files:** {target_file}\n"
-            f"  - **Criteria:** python3 -m py_compile {target_file} 2>/dev/null || bash -n {target_file}; .amase/test-gate.sh passes."
+            f"  - **Criteria:** {syntax_check_command(target_file)} && .amase/test-gate.sh passes."
         )
         blocks.append(block)
 

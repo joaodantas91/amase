@@ -459,6 +459,13 @@ done
 exit 0
 EOF
 
+# A syntax error in the generated runner would otherwise be swallowed by the
+# fleet failover loop and reported only as FLEET_EXHAUSTED. Fail loudly here.
+if ! bash -n "$RUNNER_SCRIPT"; then
+  echo "[-] Generated worker runner failed bash -n syntax check: $RUNNER_SCRIPT" >&2
+  exit 1
+fi
+
 chmod +x "$RUNNER_SCRIPT"
 export AGY_BIN
 echo "$TASK_PROMPT. CRITICAL: Work strictly inside current directory ($WORKTREE). NEVER edit or git commit in the parent repo ($ORCHESTRATOR_DIR). When finished, commit changes with git." > "$WORKTREE/.amase-task-prompt.txt"
