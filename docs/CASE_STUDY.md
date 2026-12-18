@@ -2,7 +2,7 @@
 
 ## Context
 
-AMASE (Autonomous Multi-Agent Swarm Engine) is an open-source CLI for running coding agents unattended against a backlog. It was built in November 2026 and used internally to build a Manifest V3 browser extension (Kandidat) with agent-assisted implementation under automated verification gates.
+AMASE (Autonomous Multi-Agent Swarm Engine) is an open-source CLI for running coding agents unattended against a backlog. It was built in November 2026 and validated on a separate TypeScript/Svelte browser-extension project with agent-assisted implementation under automated verification gates.
 
 The project explores a practical question: **what has to surround an LLM coding loop before you can trust it to run without a human watching every step?**
 
@@ -70,7 +70,7 @@ Key components:
 - 202 tracked files; 29 Python modules, 8 Bash scripts, 1 JS heuristics module; 933-line Bash CLI.
 - 451 Python unit test functions across 38 test files; `.amase/test-gate.sh` passes locally (syntax, compile, prompt budget, tool self-tests, unittest suite, wiring dry-run).
 - MIT license; version tags through `v4.0.1`; `CHANGELOG.md` documents schema v3 routing, model discovery and security hardening.
-- Used as the development harness for **Kandidat**, a WXT + Svelte 5 + TypeScript Manifest V3 extension (29 Vitest files / 357 tests passing, svelte-check 0 errors at time of writing).
+- Used as the development harness on a separate TypeScript/Svelte browser-extension project, with strict typecheck and automated tests as settlement gates.
 
 ## Failure modes observed and lessons
 
@@ -93,5 +93,5 @@ Key components:
 - Why "agent said done" is not evidence, and how the test gate + diff audit enforce truth.
 - How worktree isolation changes failure recovery compared with running agents on a working branch.
 - Routing policy design: explicit per-role pools, cost-aware fallback, quota cooldowns and discovery adapters.
-- How the system was used to build a real TypeScript/Svelte extension with strict typecheck and 357 tests.
+- How the system was used on a real TypeScript/Svelte project with strict typecheck and automated tests as settlement gates.
 - What you would simplify: keep the core loop small, measure before adding personas/features, and treat docs/demo as part of the product.
