@@ -72,17 +72,17 @@ Configuration highlights: `schema_version` 3 is required; routing policy (`routi
 ## Architecture
 
 ```mermaid
-flowchart TD
-    Backlog["BACKLOG.md / amase task"] --> PM["Project Manager persona<br/>decompose into TASK slices"]
-    PM --> Dispatch["dispatch-worker.sh"]
-    Dispatch --> Route["model_registry.py<br/>persona routing + fallback + quota"]
-    Route --> Worktree["Isolated git worktree<br/>.worktrees/TASK-ID"]
-    Worktree --> Builder["Builder persona<br/>scoped implementation"]
-    Builder --> Gate{"Test gate + diff audit"}
-    Gate -- fail --> Builder
-    Gate -- pass --> Settle["settle-task.sh<br/>merge · backlog update · prune"]
-    Settle --> Telemetry["Telemetry / stats / incidents"]
-    Settle --> Next["Next task or explicit release"]
+graph TD
+    A[Backlog and amase task] --> B[Project Manager persona]
+    B --> C[dispatch-worker.sh]
+    C --> D[model_registry.py routing]
+    D --> E[Isolated git worktree]
+    E --> F[Builder persona implementation]
+    F --> G{Test gate and diff audit}
+    G -->|fail| F
+    G -->|pass| H[settle-task.sh merge and cleanup]
+    H --> I[Telemetry and stats]
+    H --> J[Next task or explicit release]
 ```
 
 Host scripts (`scripts/run-task.sh`, `dispatch-worker.sh`, `settle-task.sh`, `outline-ast.py`, `model_registry.py`, `telemetry.py`) handle worktree lifecycle, AST extraction, prompt assembly, routing and settlement at zero LLM tokens.
