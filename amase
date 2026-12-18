@@ -680,7 +680,6 @@ emit_run_summary_and_notify() {
   RUN_SUMMARY_EMITTED=1
 
   local run_status="${1:-COMPLETED}"
-  local exit_note="${2:-}"
   local elapsed_secs=0
   if [[ -n "${RUN_START_TS:-}" ]]; then
     elapsed_secs=$(( $(date +%s) - RUN_START_TS ))
@@ -796,10 +795,6 @@ except Exception:
   [[ "$TOTAL_TASKS" -eq 0 ]] && TOTAL_TASKS=1
   DONE_TASKS=$(grep -cE "^- \[x\]" "$BACKLOG_FILE" 2>/dev/null || true)
   DONE_TASKS=${DONE_TASKS:-0}
-  PROGRESS_PCT=0
-  if [[ "$TOTAL_TASKS" -gt 0 ]]; then
-    PROGRESS_PCT=$(( (DONE_TASKS * 100) / TOTAL_TASKS ))
-  fi
 
   TASK_START_TS=$(date +%s)
   WORKTREE_PATH="$TARGET_DIR/.worktrees/$TASK_ID"
@@ -859,7 +854,7 @@ except Exception:
         break
       fi
       echo "[+] Worker reported completion for $TASK_ID. Validating & settling..."
-      CHANGED_COUNT=$((git -C "$TARGET_DIR" diff --name-only "main..$BRANCH_NAME" 2>/dev/null || true) | wc -l | tr -d ' ')
+      CHANGED_COUNT=$(git -C "$TARGET_DIR" diff --name-only "main..$BRANCH_NAME" 2>/dev/null | wc -l | tr -d ' ' || true)
       FILES_LABEL="${CHANGED_COUNT:-0} files"
       ELAPSED_SECS=$(( $(date +%s) - TASK_START_TS ))
       render_task_banner "--task-validate" "$TASK_ID" "$TASK_DESC" "$CONCURRENCY_MODE" "$WORKTREE_PATH" "$BRANCH_NAME" "$FILES_LABEL" "$DONE_TASKS" "$TOTAL_TASKS" "$ELAPSED_SECS"
