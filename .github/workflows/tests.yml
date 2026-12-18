@@ -1,0 +1,21 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify shell and Python syntax
+        run: |
+          bash -n amase scripts/*.sh
+          python3 -m py_compile scripts/*.py
+      - name: Run unit tests
+        run: python3 -m unittest discover tests
