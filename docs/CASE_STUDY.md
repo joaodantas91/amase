@@ -84,7 +84,7 @@ Key components:
 
 - Requires an external agent runner CLI and credentials; not a hosted product.
 - Linux-centric terminal tab / `systemd-inhibit` integration (headless mode exists for other environments).
-- No external adoption benchmark or measured token-savings study yet; cost figures come from configured model metadata.
+- No external adoption benchmark or measured token-savings study yet; cost figures come from configured model metadata. A reproducible benchmark plan (raw-agent baseline, free vs paid routing, guardrails, token-diet experiments) is specified in [`BENCHMARK_SPEC.md`](BENCHMARK_SPEC.md); live results are pending.
 - No web dashboard; observability is CLI + JSONL telemetry.
 - Early-stage project: APIs, config schema and docs may change.
 

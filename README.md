@@ -110,6 +110,7 @@ Runs syntax/compile checks, prompt-budget checks, tool self-tests, the Python un
 - [`docs/CLI.md`](docs/CLI.md) — full command, persona and `.amase/config.json` reference
 - [`docs/CASE_STUDY.md`](docs/CASE_STUDY.md) — problem, architecture, trade-offs, failure modes and limitations
 - [`docs/OPEN_SOURCE_TOOL_REGISTRY.md`](docs/OPEN_SOURCE_TOOL_REGISTRY.md) — prior art and references
+- [`docs/BENCHMARK_SPEC.md`](docs/BENCHMARK_SPEC.md) — benchmark plan comparing AMASE with a raw-agent baseline and free vs paid routing (results pending)
 
 ## Status and limitations
 
