@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="554" viewBox="0 0 940 554" role="img" aria-label="AMASE architecture diagram">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#57606a"/></marker></defs>
+<rect x="0" y="0" width="940" height="554" rx="14" fill="#ffffff" stroke="#d0d7de"/>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:13px;fill:#1f2328;text-anchor:middle}.label{font-size:11px;fill:#57606a}</style>
+<path d="M 205 204 L 205 240" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M 205 304 L 205 340" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M 205 404 L 205 440" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M 370 472 L 490 472" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M 655 440 L 655 404" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M 655 340 L 655 304" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M 655 240 L 655 204" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text class="label" x="655" y="222">pass</text>
+<path d="M 820 272 C 890 272, 890 372, 820 372" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text class="label" x="850" y="300">fail</text>
+<path d="M 655 140 L 655 104" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M 490 172 L 370 72" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+<rect x="40" y="140" width="330" height="64" rx="10" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.5"/>
+<text x="205" y="176">Backlog / amase task</text>
+<rect x="40" y="240" width="330" height="64" rx="10" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.5"/>
+<text x="205" y="276">Project Manager persona</text>
+<rect x="40" y="340" width="330" height="64" rx="10" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.5"/>
+<text x="205" y="376">dispatch-worker.sh</text>
+<rect x="40" y="440" width="330" height="64" rx="10" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.5"/>
+<text x="205" y="468">model_registry.py routing</text>
+<text x="205" y="486">+ fallback</text>
+<rect x="490" y="440" width="330" height="64" rx="10" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5"/>
+<text x="655" y="476">Isolated git worktree per task</text>
+<rect x="490" y="340" width="330" height="64" rx="10" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.5"/>
+<text x="655" y="368">Builder persona (scoped</text>
+<text x="655" y="386">implementation)</text>
+<rect x="490" y="240" width="330" height="64" rx="10" fill="#fff8c5" stroke="#bf8700" stroke-width="1.5"/>
+<text x="655" y="276">Test gate + diff audit</text>
+<rect x="490" y="140" width="330" height="64" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="655" y="176">settle-task.sh merge + cleanup</text>
+<rect x="490" y="40" width="330" height="64" rx="10" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.5"/>
+<text x="655" y="76">Telemetry / stats / incidents</text>
+<rect x="40" y="40" width="330" height="64" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="205" y="76">Next task or explicit release</text>
+</svg>

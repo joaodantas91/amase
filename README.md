@@ -71,19 +71,7 @@ Configuration highlights: `schema_version` 3 is required; routing policy (`routi
 
 ## Architecture
 
-```mermaid
-graph TD
-    A[Backlog and amase task] --> B[Project Manager persona]
-    B --> C[dispatch-worker.sh]
-    C --> D[model_registry.py routing]
-    D --> E[Isolated git worktree]
-    E --> F[Builder persona implementation]
-    F --> G{Test gate and diff audit}
-    G -->|fail| F
-    G -->|pass| H[settle-task.sh merge and cleanup]
-    H --> I[Telemetry and stats]
-    H --> J[Next task or explicit release]
-```
+![AMASE architecture](docs/architecture.svg)
 
 Host scripts (`scripts/run-task.sh`, `dispatch-worker.sh`, `settle-task.sh`, `outline-ast.py`, `model_registry.py`, `telemetry.py`) handle worktree lifecycle, AST extraction, prompt assembly, routing and settlement at zero LLM tokens.
 
